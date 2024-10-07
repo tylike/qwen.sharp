@@ -1,11 +1,11 @@
 ﻿using System.Numerics;
 using System.Runtime.CompilerServices;
-using ILGPU.Runtime;
-using ILGPU;
+
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Buffers;
+using System;
 
 
 /// <summary>
@@ -33,6 +33,7 @@ unsafe public abstract partial class FloatTensor
 
         }
         float1D = Values;
+        ConvertToHalf();
         CreateRowViews();
     }
 
@@ -139,92 +140,81 @@ unsafe public abstract partial class FloatTensor
         ArrayPool<float>.Shared.Return(rentedArray);
         return result;
     }
+    public sbyte[] Int8Values { get; private set; }
+    public float Int8Scale { get; private set; }
+
+    public Half[] HalfValues { get; private set; }
+
+    // ... 其他现有的字段和方法 ...
+
+    public void ConvertToHalf()
+    {
+        HalfValues = new Half[Values.Length];
+        for (int i = 0; i < Values.Length; i++)
+        {
+            HalfValues[i] = FloatToHalfWithClamp( Values[i]);
+        }
+    }
+    public static Half FloatToHalfWithClamp(float value)
+    {
+        if (float.IsNaN(value))
+            return Half.NaN;
+        else if (value > (float)Half.MaxValue)
+            return Half.MaxValue;
+        else if (value < (float)Half.MinValue)
+            return Half.MinValue;
+        else
+            return (Half)value;
+    }
+
+    static int SByteVectorSize = Vector<sbyte>.Count;
+
+    //static int halfVectorSize = Vector<System.Half>.Count;
+
+    /*public static float DotCore(FloatTensor self, int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo)
+    {
+        float sum = 0.0f;
+
+        for (int i = 0; i < size; i++)
+        {
+            Half a = self.HalfValues[thisOffset + i];
+            Half b = that.HalfValues[thatOffset + i];
+            sum += (float)(a * b);
+        }
+
+        return sum;
+    }*/
+
+    public void LoadToGPU() { }
+
+    private static sbyte[] ConvertToInt8(float[] input, int offset, int count, float scale)
+    {
+        sbyte[] result = new sbyte[count];
+        for (int i = 0; i < count; i++)
+        {
+            result[i] = (sbyte)Math.Clamp(input[offset + i] * scale, sbyte.MinValue, sbyte.MaxValue);
+        }
+        return result;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float DotCore(FloatTensor self, int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo)
-    {
-        //var sw = Stopwatch.StartNew();
-        //float[] key = null;
-        //if (size > 1000)
-        //{
-        //    key = FastConcatenate(
-        //        (float)size,
-        //        self.float1D.Span.Slice(thisOffset, Math.Min(SampleSize, self.float1D.Length)),
-        //        that.float1D.Span.Slice(thatOffset, Math.Min(SampleSize, that.float1D.Length))
-        //    );
-        //    if (monitorInfos.TryGetValue(key, out var rst))
-        //    {
-        //        sw.Stop();
-        //        Debug.WriteLine($"取缓存用时:{sw.ElapsedMilliseconds}");
-        //        return rst;
-        //    }
-        //}
+    {        
+        Vector<float> sumVector = Vector<float>.Zero;
 
-
-        //var updatedInfo = monitorInfos.GetOrAdd(monitorInfo,
-        //    addValue => { exist = false;return monitorInfo; }
-        //    );
-        //updatedInfo.Count++;
-        //if (exist)
-        //{
-        //    return updatedInfo.Result;
-        //}
-
-        //updatedInfo.Callers.Add(callerInfo);
-        //if (updatedInfo.Count > 2)
-        //{
-
-        //    Debug.WriteLine($"{callerInfo}");
-        //    Debug.WriteLine($"Frequent MatMul pattern detected: Count = {updatedInfo.Count}");
-        //    Debug.WriteLine($"Self sample: {string.Join(", ", updatedInfo.SelfSample)}");
-        //    Debug.WriteLine($"That sample: {string.Join(", ", updatedInfo.ThatSample)}");
-        //}
-        //sw.Restart();
-        const int blockSize = 1024; // 可以根据实际情况调整
-        float sum = 0f;
-        for (int block = 0; block < size; block += blockSize)
+        for (int i = 0; i < size; i += vectorSize)
         {
-            int currentBlockSize = Math.Min(blockSize, size - block);
-            Vector<float> blockSum = Vector<float>.Zero;
-            for (int i = 0; i < currentBlockSize; i += Vector<float>.Count)
-            {
-                Vector<float> v1 = new Vector<float>(self.Values, thisOffset + block + i);
-                Vector<float> v2 = new Vector<float>(that.Values, thatOffset + block + i);
-                blockSum += v1 * v2;
-            }
-            sum += Vector.Sum(blockSum);
+            Vector<float> v1 = new Vector<float>(self.Values, thisOffset + i);
+            Vector<float> v2 = new Vector<float>(that.Values, thatOffset + i);
+            sumVector += v1 * v2;
         }
-        //sw.Stop();
-        //if (size > 1000)
-        //{
-        //    monitorInfos.AddAsync(key, sum);
-        //    if (sw.ElapsedMilliseconds > 0)
-        //        Debug.WriteLine($"计算用时:{sw.ElapsedMilliseconds}");
-        //}
-        return sum;
+
+        // 使用 SIMD 指令一次性计算 vectorSize 个元素的和
+        return Vector.Sum(sumVector);        
     }
     #endregion
 
     #region gpu
-    public MemoryBuffer1D<float, Stride1D.Dense> gpuData;
-    public void LoadToGPU(bool refresh = true)
-    {
-        if (useGPU)
-        {
-            if (gpuData == null)
-            {
-                //gpu = new GpuDotProduct(this.Values);
-                gpuData = GPU.Instance.accelerator.Allocate1D(Values);
-            }
-            else
-            {
-                gpuData.CopyFromCPU(Values);
-            }
-        }
-    }
-
-    private static bool useGPU = false; // 控制是否使用GPU
-
     #endregion
     private static HashSet<string> uniqueOperations = new HashSet<string>();
     private static void LogUniqueDimensions(int[] thisDims, int[] thatDims, int[] outDims, int rowCounts, int perRowSize)
@@ -292,8 +282,6 @@ unsafe public abstract partial class FloatTensor
     }
     public static bool IsGPUAvailable() => false;
 
-
-
     //public static void CPUMatmul(FloatTensor a, FloatTensor b, FloatTensor @out, int rows, int cols)
     //{
     //    var found = true;
@@ -347,9 +335,9 @@ unsafe public abstract partial class FloatTensor
         //FloatTensor self,
         if (DebugForParallel)
         {
-            Parallel.For(0, rowCounts, i => output.Values[i] =
-            //AVX512DotProduct(perRowSize, self.GetRow(i), that.GetSpan())
-            Dot(self, i * perRowSize, that, 0, perRowSize, line.ToString())
+            Parallel.For(0, rowCounts,
+                i => output.Values[i] =
+                    Dot(self, i * perRowSize, that, 0, perRowSize, line.ToString())
             );
         }
         else
@@ -358,18 +346,18 @@ unsafe public abstract partial class FloatTensor
             {
                 output.Values[i] =
                     Dot(self, i * perRowSize, that, 0, perRowSize, line.ToString());
-                //AVX512DotProduct(perRowSize, self.GetRow(i), that.GetSpan()); //cpuDotProduct(self, i * perRowSize, that, 0, perRowSize);
             }
         }
     }
 
     private static void GPUMatmul(FloatTensor self, FloatTensor that, FloatTensor output, int rowCounts, int perRowSize)
     {
-        GPU.Instance.Matmul(self, that, output.Values, rowCounts, perRowSize);
+        throw new NotImplementedException();
+        //GPU.Instance.Matmul(self, that, output.Values, rowCounts, perRowSize);
     }
     #endregion
 
-    public void RMSNormInPlace( FloatTensor inTensor, FloatTensor weight, int size, float eps)
+    public void RMSNormInPlace(FloatTensor inTensor, FloatTensor weight, int size, float eps)
     {
         FloatTensor outTensor = this;
         int vectorSize = Vector<float>.Count;

@@ -8,9 +8,20 @@ using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics.X86;
 using LLama.Native;
+using System.Numerics;
 //var t = GGUF.LoadModel(@"D:\model\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf");"D:\movie\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf"
 var q8 = @"d:\model\qwen2.5-0.5b-instruct-q8_0.gguf";
+Console.WriteLine($"vector<int>.count:{Vector<short>.Count}");
 //var q8 = @"D:\model\qwen1_5-1_8b-chat-q8_0.gguf";
+
+Vector<float> sum = Vector<float>.Zero;
+var t = 0f;
+Vector<float> a1 = new Vector<float>(new[]{ 1f,1,1,1,1,1,1,1 });
+for (int i = 0; i < 10; i++)
+{
+    t += Vector.Dot(a1, a1);
+}
+
 #region 量化测试
 //var ctx = new ggml_context();
 //Ggml.quantize_fns[ggml_type.GGML_TYPE_Q8_0].dequantize_row_q()
@@ -44,7 +55,7 @@ Llama3.Main(new[] { "-m", q8 });
 
 Console.WriteLine("完成!");
 var x = 0;
-for(int i = 0; i < 1000000000; i++)
+for (int i = 0; i < 1000000000; i++)
 {
     x = calc(x);
 }
@@ -53,7 +64,7 @@ for(int i = 0; i < 1000000000; i++)
 int calc(int i)
 {
     return i / 2;
-} 
+}
 static void CheckAndPrint(string instructionSet, bool isSupported)
 {
     Console.WriteLine($"{instructionSet}: {(isSupported ? "是" : "否")}");

@@ -290,9 +290,6 @@ public abstract partial class FloatTensor
         return vMax.GetElement(0);
     }
 
-
-
-
     public float Reduce(int thisOffset, int size, float seed, AggregateFunction reduce)
     {
         float result = seed;
