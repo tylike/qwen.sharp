@@ -6,6 +6,8 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Buffers;
 using System;
+using System.Runtime.Intrinsics.X86;
+using System.Runtime.Intrinsics;
 
 
 /// <summary>
@@ -106,7 +108,8 @@ unsafe public abstract partial class FloatTensor
 
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float Dot(int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo) => Dot(this, thisOffset, that, thatOffset, size, callerInfo);
+    public virtual float Dot(int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo) => Dot(this, thisOffset, that, thatOffset, size, callerInfo);
+
     //public static float Dot(FloatTensor a, int thisOffset, FloatTensor b, int thatOffset, int size)
     //{
     //    //return DotCore(a, thisOffset, b, thatOffset, size);
@@ -196,9 +199,29 @@ unsafe public abstract partial class FloatTensor
         }
         return result;
     }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float DotCore(FloatTensor self, int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo)
+    {
+        if (!Avx512F.IsSupported)
+        {
+            throw new NotSupportedException("AVX-512 is not supported on this hardware.");
+        }
+
+        Vector512<float> sumVector = Vector512<float>.Zero;
+        int vectorSize = Vector512<float>.Count; // 16 for float
+
+        for (int i = 0; i < size; i += vectorSize)
+        {
+            Vector512<float> v1 = Vector512.Create(self.Values, thisOffset + i);
+            Vector512<float> v2 = Vector512.Create(that.Values, thatOffset + i);
+            sumVector = Avx512F.Add(sumVector, Avx512F.Multiply(v1, v2));
+        }
+
+        // 使用 AVX-512 指令一次性计算 16 个元素的和
+        return Vector512.Sum(sumVector);
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float DotCoreAVX(FloatTensor self, int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo)
     {        
         Vector<float> sumVector = Vector<float>.Zero;
 
