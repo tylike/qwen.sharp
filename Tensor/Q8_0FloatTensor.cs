@@ -37,7 +37,7 @@ public sealed class Q8_0FloatTensor : FloatTensor
         const int ValuesPerBlock = 30;
         return ((floatCount + ValuesPerBlock - 1) / ValuesPerBlock) * BytesPerBlock;
     }
-    public override int Size => _size;
+    //public override int Size => _size;
 
     public override void SetFloat(int index, float value)
     {
@@ -58,10 +58,6 @@ public sealed class Q8_0FloatTensor : FloatTensor
         return DeQuantize(index);
     }
 
-    public override float[] GetFloats(int offset, int length)
-    {
-        return floats[offset..(offset + length)];
-    }
     private float DeQuantize(int index)
     {
         // 计算块的索引和块内索引

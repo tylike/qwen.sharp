@@ -1,4 +1,6 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Generic;
+using System.Diagnostics;
+using TorchSharp;
 
 public static class ModelLoader
 {
@@ -97,7 +99,6 @@ public static class ModelLoader
         var w = new Weights();
 
         var ropeScaling = metadata.ContainsKey("general.basename") && metadata["general.basename"].Equals("Meta-Llama-3.1".ToLower());
-        var freqFactors = RoPE.PrecomputeFreqsCis(config.ContextLength, config.HeadSize, config.RopeTheta);
 
         var configLayerCount = config.NumberOfLayers;
         Parallel.Invoke(() =>
@@ -121,28 +122,111 @@ public static class ModelLoader
             w.Wk = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_k.weight"]);//4
             w.Wv = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_v.weight"]);//5
 
+            w.TWQ = w.LoadWeights(w.Wq);
+            w.TWK = w.LoadWeights(w.Wk);
+            w.TWV = w.LoadWeights(w.Wv);
+
             w.QBias = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_q.bias"]);//6
             w.KBias = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_k.bias"]);//7
             w.VBias = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_v.bias"]);//8
+
+            w.TQBias = torch.tensor(w.QBias.SelectMany(x => x.Data).ToArray()).reshape(w.QBias.Length, -1);
+            w.TKBias = torch.tensor(w.KBias.SelectMany(x => x.Data).ToArray()).reshape(w.KBias.Length, -1);
+            w.TVBias = torch.tensor(w.VBias.SelectMany(x => x.Data).ToArray()).reshape(w.VBias.Length, -1);
+
             w.Wo = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_output.weight"]);//9
+            w.TWO = w.LoadWeights(w.Wo);
 
             w.RmsFfnWeight = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_norm.weight"]);//10
 
             w.W1 = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_gate.weight"]);//11
             w.W2 = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_down.weight"]);//12
             w.W3 = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_up.weight"]);//13
+            w.TW1 = w.LoadWeights(w.W1);
+            w.TW2 = w.LoadWeights(w.W2);
+            w.TW3 = w.LoadWeights(w.W3);
 
-            var FreqCisRealTensorEntry = new GGMLTensorEntry("FreqCisReal", GGMLType.F32, [freqFactors.Item1.Length], Array.Empty<byte>());
-            var FreqCisImagTensorEntry = new GGMLTensorEntry("FreqCisImag", GGMLType.F32, [freqFactors.Item1.Length], Array.Empty<byte>());
+            LoadRopeWeight(config, w);
+            //var freqFactors = RoPE.PrecomputeFreqsCis(config.ContextLength, config.HeadSize, config.RopeTheta);
 
-            w.FreqCisReal = new ArrayFloatTensor(freqFactors.Item1, FreqCisRealTensorEntry);//15
-            w.FreqCisImag = new ArrayFloatTensor(freqFactors.Item2, FreqCisImagTensorEntry);//16
-            w.FreqCisImag.LoadToGPU();
-            w.FreqCisReal.LoadToGPU();
+            //var FreqCisRealTensorEntry = new GGMLTensorEntry("FreqCisReal", GGMLType.F32, [freqFactors.Item1.Length], Array.Empty<byte>());
+            //var FreqCisImagTensorEntry = new GGMLTensorEntry("FreqCisImag", GGMLType.F32, [freqFactors.Item1.Length], Array.Empty<byte>());
+
+            //w.FreqCisReal = new ArrayFloatTensor(freqFactors.Item1, FreqCisRealTensorEntry);//15
+            //w.FreqCisImag = new ArrayFloatTensor(freqFactors.Item2, FreqCisImagTensorEntry);//16
+
+
+            //w.FreqCisImag.LoadToGPU();
+            //w.FreqCisReal.LoadToGPU();
         });
         sw.Stop();
         Console.WriteLine($"加载权重用时:{sw.ElapsedMilliseconds}");
         return w;
+    }
+
+    private static void LoadRopeWeight(Configuration config, Weights w)
+    {
+        // 修改 PrecomputeFreqsCis 方法
+        (float[,,], float[,,]) PrecomputeFreqsCis(int contextLength, int numHeads, int headSize, double theta)
+        {
+            Debug.Assert(headSize % 2 == 0);
+            var real = new float[contextLength, numHeads, headSize / 2];
+            var imag = new float[contextLength, numHeads, headSize / 2];
+
+            for (int pos = 0; pos < contextLength; ++pos)
+            {
+                for (int head = 0; head < numHeads; ++head)
+                {
+                    for (int i = 0; i < headSize / 2; ++i)
+                    {
+                        float freq = (float)(1.0 / Math.Pow(theta, (2.0 * i) / headSize));
+                        float val = pos * freq;
+                        real[pos, head, i] = (float)Math.Cos(val);
+                        imag[pos, head, i] = (float)Math.Sin(val);
+                    }
+                }
+            }
+
+            return (real, imag);
+        }
+
+        // 在加载代码中使用新的预计算方法 float[,,,] realFactors,imagFactors是
+        var (realFactors, imagFactors) = PrecomputeFreqsCis(config.ContextLength, config.NumberOfHeads, config.HeadSize, config.RopeTheta);
+
+        // 创建复数张量
+        var freqCisComplex = torch.complex(
+            torch.tensor(realFactors),
+            torch.tensor(imagFactors)
+        );
+
+        // 将复数张量存储在 w.FreqCIS 中
+        w.FreqCIS = freqCisComplex;
+
+        // 如果您仍然需要单独的实部和虚部张量，可以这样处理
+        var FreqCisRealTensorEntry = new GGMLTensorEntry("FreqCisReal", GGMLType.F32, new[] { config.ContextLength, config.NumberOfHeads, config.HeadSize / 2 }, Array.Empty<byte>());
+        var FreqCisImagTensorEntry = new GGMLTensorEntry("FreqCisImag", GGMLType.F32, new[] { config.ContextLength, config.NumberOfHeads, config.HeadSize / 2 }, Array.Empty<byte>());
+
+        w.FreqCisReal = new ArrayFloatTensor(realFactors.Cast<float>().ToArray(), FreqCisRealTensorEntry);
+        w.FreqCisImag = new ArrayFloatTensor(imagFactors.Cast<float>().ToArray(), FreqCisImagTensorEntry);
+        Console.WriteLine($"FreqCIS shape: [{string.Join(", ", w.FreqCIS.shape)}]");
+        Console.WriteLine($"Expected shape: [{config.ContextLength}, {config.NumberOfHeads}, {config.HeadSize / 2}]");
+
+        if (w.FreqCIS.shape[0] != config.ContextLength ||
+            w.FreqCIS.shape[1] != config.NumberOfHeads ||
+            w.FreqCIS.shape[2] != config.HeadSize / 2)
+        {
+            throw new InvalidOperationException($"Loaded FreqCIS tensor has incorrect shape. " +
+                $"Expected: [{config.ContextLength}, {config.NumberOfHeads}, {config.HeadSize / 2}], " +
+                $"but got: [{string.Join(", ", w.FreqCIS.shape)}]");
+        }
+
+        // 可选：检查一些值
+        Console.WriteLine("First few values of FreqCIS:");
+        Console.WriteLine(w.FreqCIS.narrow(0, 0, 1).narrow(1, 0, 1).narrow(2, 0, 5));
+
+        // 可选：检查实部和虚部的范围
+        //Console.WriteLine($"Real part range: {w.FreqCIS.real().min()} to {w.FreqCIS.real().max()}");
+        //Console.WriteLine($"Imaginary part range: {w.FreqCIS.imag().min()} to {w.FreqCIS.imag().max()}");
     }
 
     //    Llama.Weights qw = new Llama.Weights(

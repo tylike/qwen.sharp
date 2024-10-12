@@ -1,84 +1,10 @@
 ﻿using LLama;
 using System;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Windows.Markup;
-public class TCache<TValue>
-{
-    private class CacheKey
-    {
-        public float[] Para1 { get; }
-        public float[] Para2 { get; }
-        public int Dim1 { get; }
-        public int Dim2 { get; }
-
-        public CacheKey(Memory<float> w3, Memory<float> xb, int hiddenDim, int dim)
-        {
-            Para1 = w3.ToArray();
-            Para2 = xb.ToArray();
-            Dim1 = hiddenDim;
-            Dim2 = dim;
-        }
-
-        public override bool Equals(object obj)
-        {
-            if (obj is CacheKey other)
-            {
-                if (Dim1 != other.Dim1 || Dim2 != other.Dim2)
-                {
-                    return false;
-                }
-                for (int i = 0; i < Para1.Length; i++)
-                {
-                    if (Para1[i] != other.Para1[i])
-                    {
-                        return false;
-                    }
-                }
-                for (int i = 0; i < Para2.Length; i++)
-                {
-                    if (Para2[i] != other.Para2[i]) { return false; }
-                }
-                return true;
-            }
-            return false;
-        }
-
-        public override int GetHashCode()
-        {
-            return HashCode.Combine(Para1, Para2, Dim1, Dim2);
-        }
-    }
-
-    private readonly ConcurrentDictionary<CacheKey, TValue> cache =
-        new ConcurrentDictionary<CacheKey, TValue>();
-
-    public TValue GetOrCompute(Memory<float> para1, Memory<float> para2, int hiddenDim, int dim, Func<TValue> notFound,
-        Action<TValue> foundValue = null)
-    {
-        var found = true;
-        var key = new CacheKey(para1, para2, hiddenDim, dim);
-        var t = cache.GetOrAdd(key,
-            k =>
-            {
-                found = false;
-                //para1.Matmul(output, para2, hiddenDim, dim);
-                return notFound();
-            });
-        if (found && foundValue != null)
-        {
-            foundValue(t);
-        }
-        return t;
-    }
-
-    public void Clear()
-    {
-        cache.Clear();
-    }
-}
+using TorchSharp;
 /// <summary>
 /// java中对应的类名是llama
 /// </summary>
@@ -126,12 +52,11 @@ public class Model
 
         // 分类为 logits
         //*** state.Logits = weights.Wcls * state.X
-        state.Logits.MatmulInplace(weights.Wcls,state.X,config.VocabularySize, dim);
+        state.Logits.MatmulInplace(weights.Wcls, state.X, config.VocabularySize, dim);
         state.Logits.Dump(10, $"[{position}]-Wcls.Matmul*state.Logits = {token}");
 
         return state.Logits;
     }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void ForwardLayers(State state, int token, int position, Configuration config, Weights weights, int dim, int headSize, int kvDim, int kvMul, float sqrtHeadSize)
     {
@@ -186,17 +111,105 @@ public class Model
             //w3Cache.GetOrCompute(weights.W3[layerIndex], state.XB, state.HB2, config.HiddenDim, dim);
             // SwiGLU 非线性
             // silu(x)=x*σ(x)，其中 σ(x) 是 logistic sigmoid
-            state.HB.MapInPlace(value => value / (float)(1.0 + Math.Exp(-value)));
+
+            state.HB.ApplySigmoid();
+            //.MapInPlace(value => value / (float)(1.0 + Math.Exp(-value)));
+
             // 与 w3(x) 进行元素级乘法
             state.HB.MultiplyInPlace(state.HB2);
             // 最后的矩阵乘法以获得 ffn 的输出
-            state.XB.MatmulInplace(weights.W2[layerIndex],state.HB, dim, config.HiddenDim);
+            state.XB.MatmulInplace(weights.W2[layerIndex], state.HB, dim, config.HiddenDim);
             // 残差连接
             state.X.AddInPlace(state.XB);
         }
     }
-
     private static void ComputeRope(State state, int position, Configuration config, Weights weights, int headSize)
+    {
+        var debug = false;
+
+        // 获取 freq_cis_real 和 freq_cis_imag
+        var freq_cis_real = weights.FreqCisReal.Values.tensor.narrow(0, position * (headSize / 2), headSize / 2);
+        var freq_cis_imag = weights.FreqCisImag.Values.tensor.narrow(0, position * (headSize / 2), headSize / 2);
+
+        for (int h = 0; h < config.NumberOfHeads; ++h)
+        {
+            int rotn = h < config.NumberOfKeyValueHeads ? 2 : 1;
+            int poffset = h * headSize;
+
+            for (int v = 0; v < rotn; v++)
+            {
+                var vec = v == 0 ? state.Q.Values.tensor : state.K.Values.tensor;
+
+                // 获取实部和虚部
+                var real = vec.narrow(0, poffset, headSize / 2);
+                var imag = vec.narrow(0, poffset + headSize / 2, headSize / 2);
+
+                // 执行旋转
+                var real_rotated = real * freq_cis_real - imag * freq_cis_imag;
+                var imag_rotated = real * freq_cis_imag + imag * freq_cis_real;
+
+                // 更新向量
+                vec.narrow(0, poffset, headSize / 2).copy_(real_rotated);
+                vec.narrow(0, poffset + headSize / 2, headSize / 2).copy_(imag_rotated);
+
+                if (debug)
+                {
+                    // 打印调试信息
+                    for (int ic = 0; ic < headSize / 2; ic++)
+                    {
+                        Console.WriteLine($"{position} {h} {ic} {real[ic].item<float>()} {imag[ic].item<float>()} {real_rotated[ic].item<float>()} {imag_rotated[ic].item<float>()}");
+                    }
+                }
+            }
+        }
+    }
+
+    private static void MultiHeadAttention(State state, int position, Configuration config, int headSize, int kvDim, int kvMul, float sqrtHeadSize, int currentLayer)
+    {
+        int seqLen = position + 1;
+        int totalHeadSize = config.NumberOfHeads * headSize;
+
+        // 计算所有头的注意力分数
+        var scores = torch.empty(config.NumberOfHeads, seqLen);
+        for (int h = 0; h < config.NumberOfHeads; h++)
+        {
+            int qOffset = h * headSize;
+            for (int t = 0; t < seqLen; t++)
+            {
+                int keyCacheOffset = t * kvDim + (h / kvMul) * headSize;
+                float score = state.Q.Values.tensor.narrow(0, qOffset, headSize).dot(
+                    state.KeyCache[currentLayer].Values.tensor.narrow(0, keyCacheOffset, headSize)
+                ).item<float>() / sqrtHeadSize;
+                scores[h, t] = score;
+            }
+        }
+
+        // 应用 softmax
+        var attentionWeights = torch.softmax(scores, dim: 1);
+
+        // 计算加权和
+        var output = torch.zeros(totalHeadSize);
+        for (int h = 0; h < config.NumberOfHeads; h++)
+        {
+            int xbOffset = h * headSize;
+            for (int t = 0; t < seqLen; t++)
+            {
+                int vOffset = t * kvDim + (h / kvMul) * headSize;
+                float a = attentionWeights[h, t].item<float>();
+                output.narrow(0, xbOffset, headSize).add_(
+                    state.ValueCache[currentLayer].Values.tensor.narrow(0, vOffset, headSize).mul(a)
+                );
+            }
+        }
+        // 更新 XB
+        state.XB.Values.tensor.copy_(output);
+
+        // 如果需要，可以在这里释放 scores 和 attentionWeights 的内存
+        scores.Dispose();
+        attentionWeights.Dispose();
+    }
+
+    private static void ComputeRopeOld(State state, int position, Configuration config, Weights weights, int headSize)
     {
         var debug = false;// position > 0;
                           // RoPE 相对位置编码：在每个头中对 q 和 k 进行复值旋转
@@ -228,67 +241,5 @@ public class Model
             }
         }
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void MultiHeadAttention(State state, int position, Configuration config, int headSize, int kvDim, int kvMul, float sqrtHeadSize, int currentLayer)
-    {
-        if (FloatTensor.DebugForParallel)
-        {
-            // 多头注意力。遍历所有头
-            Parallel.For(0, config.NumberOfHeads, h =>
-            {
-                Attention(state, position, config, headSize, kvDim, kvMul, sqrtHeadSize, currentLayer, h);
-            });
-        }
-        else
-        {
-            for (int h = 0; h < config.NumberOfHeads; h++)
-            {
-                Attention(state, position, config, headSize, kvDim, kvMul, sqrtHeadSize, currentLayer, h);
-            }
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Attention(State state, int position, Configuration config, int headSize, int kvDim, int kvMul, float sqrtHeadSize, int currentLayer, int h)
-    {
-        // 获取这个头的查询向量
-        int qOffset = h * headSize;
-
-        // 这个头的注意力分数
-        int attOffset = h * config.ContextLength;
-
-        // 遍历所有时间步，包括当前时间步
-        for (int t = 0; t <= position; t++)
-        {
-            // 获取这个头在这个时间步的键向量
-            int keyCacheOffset = t * kvDim + (h / kvMul) * headSize;
-            // 计算 q 和 k 的点积作为注意力分数
-            float score = state.Q.Dot(qOffset, state.KeyCache[currentLayer], keyCacheOffset, headSize, "State.Q.Dot");
-            score /= sqrtHeadSize;
-            // 将分数保存到注意力缓冲区
-            state.Attention.SetFloat(attOffset + t, score);
-        }
-
-        // 对分数进行 softmax 以获得注意力权重，从 0 到 position（包括）
-        state.Attention.SoftmaxInPlace(attOffset, position + 1);
-
-        // 值的加权和，存回 xb
-        int xbOffset = h * headSize;
-        state.XB.FillInPlace(xbOffset, headSize, 0f);
-
-        for (int t = 0; t <= position; t++)
-        {
-            // 获取这个头在这个时间步的值向量
-            int vOffset = t * kvDim + (h / kvMul) * headSize;
-            // 获取这个时间步的注意力权重
-            float a = state.Attention.Values[attOffset + t];
-            // 将加权值累积到 xb
-            state.XB.SaxpyInPlace(xbOffset, state.ValueCache[currentLayer], vOffset, headSize, a);
-        }
-    }
-
-
-
 }
 

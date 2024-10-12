@@ -12,16 +12,16 @@ public sealed class Q4_0FloatTensor : FloatTensor
         _size = size;
         _memorySegment = memorySegment;
     }
-    public override float[] GetFloats(int offset, int length)
-    {
-        throw new NotImplementedException();
-    }
+    //public override float[] GetFloats(int offset, int length)
+    //{
+    //    throw new NotImplementedException();
+    //}
 
     //public override Span<float> GetFloatSpan(int offset, int length)
     //{
     //    throw new NotImplementedException();
     //}
-    public override int Size => _size;
+    //public override int Size => _size;
 
     public override void SetFloat(int index, float value)
     {

@@ -9,17 +9,16 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics.X86;
 using LLama.Native;
 using System.Numerics;
+using TorchSharp;
 //var t = GGUF.LoadModel(@"D:\model\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf");"D:\movie\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf"
-var q8 = @"d:\model\qwen2.5-0.5b-instruct-q8_0.gguf";
+var q8 = @"C:\Users\foreach\Downloads\qwen2.5-0.5b-instruct-q8_0.gguf";
 Console.WriteLine($"vector<int>.count:{Vector<short>.Count}");
 //var q8 = @"D:\model\qwen1_5-1_8b-chat-q8_0.gguf";
 
-Vector<float> sum = Vector<float>.Zero;
-var t = 0f;
-Vector<float> a1 = new Vector<float>(new[]{ 1f,1,1,1,1,1,1,1 });
-for (int i = 0; i < 10; i++)
+if (torch.cuda.is_available())
 {
-    t += Vector.Dot(a1, a1);
+    //torch.cuda.set_device(0);  // 使用第一个 CUDA 设备
+    torch.set_default_device(torch.CUDA);
 }
 
 #region 量化测试

@@ -106,6 +106,12 @@ public class Llama3
         for (int position = startPosition; position < maxTokens; position++)
         {
             Model.Forward(model, state, token, position);
+            TransformerForward.Forward(model, state, token, position);
+
+            if (promptIndex == 0)
+            {
+                Debug.Assert(state.Logits.Values[0] != 4.0967555f);
+            }
 
             if (promptIndex < promptTokens.Count)
             {

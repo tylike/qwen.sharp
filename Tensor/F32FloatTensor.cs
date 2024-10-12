@@ -23,16 +23,16 @@ public sealed class F32FloatTensor : FloatTensor
         this.SetValues(data.ToArray());
         //LoadToGPU();
     }
-    public override float[] GetFloats(int offset, int length)
-    {
-        return data[offset..(offset + length)].ToArray();
-    }
+    //public override float[] GetFloats(int offset, int length)
+    //{
+    //    return data[offset..(offset + length)].ToArray();
+    //}
     //public override Span<float> GetFloatSpan(int offset, int length)
     //{
     //    return data.Span.Slice(offset, length);
     //}
 
-    public override int Size => size;
+    //public override int Size => size;
 
     public override GGMLType Type => GGMLType.F32;
 

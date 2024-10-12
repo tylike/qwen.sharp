@@ -2,13 +2,53 @@
 using System.Runtime.Intrinsics;
 using System.Runtime.CompilerServices;
 using System.Numerics;
+using TorchSharp;
+using System.Diagnostics;
+using static TorchSharp.torch;
 
 public abstract partial class FloatTensor
 {
     public delegate float MapFunction(float value);
 
     public delegate float MapWithIndexFunction(float value, int index);
+
+    public void ApplySigmoid()
+    {
+        if (true)
+        {
+            using (torch.no_grad())
+            {
+                // 假设 state.HB.Values.tensor 是一个 TorchSharp 的 Tensor
+
+                // 计算 exp(-x)
+                var expNegated = (-Values.tensor).exp();
+
+                // 计算 1.0 + exp(-x)
+                var denominator = 1.0f + expNegated;
+
+                // 计算 x / (1.0 + exp(-x))
+                var result = Values.tensor / denominator;
+
+                // 将结果赋值回原始 tensor
+                Values.tensor.copy_(result);
+
+                //这样也行
+                //Values.tensor.mul_(Values.tensor.sigmoid());
+
+
+            }
+        }
+        else
+        {
+            MapInPlace(value => value / (float)(1.0 + Math.Exp(-value)));
+            //var r1 = Values.tensor.data<float>().ToArray();
+            //var r2 = Values.tensor.sigmoid().data<float>().ToArray();
+            //Debug.Assert(r1[0] == r2[0]);
+        }
+    }
+
     public FloatTensor MapInPlace(MapFunction mapFunction) => MapInPlace(0, Size, mapFunction);
+
 
     public FloatTensor MapInPlace(int thisOffset, int size, MapFunction mapFunction)
     {
@@ -72,21 +112,34 @@ public abstract partial class FloatTensor
     public FloatTensor SoftmaxInPlace(int thisOffset, int size)
     {
         if (size == 0) return this;
+        if (gpu)
+        {
+            // 获取对应的子张量
+            var region = this.Values.tensor.narrow(0, thisOffset, size);
 
-        float maxVal = Max(thisOffset, size);
-        float sum = SoftmaxSum(thisOffset, size, maxVal);
-        VectorDivide(thisOffset, size, sum);
+            // 计算 softmax
+            var softmax = region.softmax(0);
 
+            // 将结果复制回原始张量
+            region.copy_(softmax);
+        }
+        else
+        {
+            float maxVal = Max(thisOffset, size);
+            float sum = SoftmaxSum(thisOffset, size, maxVal);
+            VectorDivide(thisOffset, size, sum);
+        }
         return this;
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ProcessVector(int offset, Vector<float> vMaxVal, ref Vector<float> vSum)
     {
-        Vector<float> v = new Vector<float>(Values.AsSpan(offset, vectorSize));
+        Vector<float> v = Values.CreateVector(offset);
         v = Vector.Subtract(v, vMaxVal);
         v = VectorExp(v);
         vSum += v;
-        v.CopyTo(Values.AsSpan(offset, vectorSize));
+        //v.CopyTo(Values.AsSpan(offset, vectorSize));
+        Values.CopyFromVector(v, offset);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -109,9 +162,10 @@ public abstract partial class FloatTensor
 
         for (int i = 0; i < size; i += vectorSize)
         {
-            Vector<float> v = new Vector<float>(this.float1D.Span.Slice(thisOffset + i));
+            Vector<float> v = Values.CreateVector(thisOffset + i);// new Vector<float>(this.float1D.Span.Slice(thisOffset + i));
             v = Vector.Divide(v, vDivisor);
-            v.CopyTo(Values, thisOffset + i);
+            //v.CopyTo(Values.values, thisOffset + i);
+            Values.CopyFromVector(v, thisOffset + i);
         }
     }
 
@@ -126,148 +180,105 @@ public abstract partial class FloatTensor
         return new Vector<float>(expValues);
     }
 
-
-    
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void SaxpyInPlace(int thisOffset, FloatTensor that, int thatOffset, int size, float a)
     {
-        var self = this;
-        int vectorSize = Vector<float>.Count;
-        Vector<float> va = new Vector<float>(a);
-
-        for (int i = 0; i < size; i += vectorSize)
+        if (gpu)
         {
-            Vector<float> vThis = new Vector<float>(self.float1D.Span.Slice(thisOffset + i));
-            Vector<float> vThat = new Vector<float>(that.float1D.Span.Slice(thatOffset + i));
-            Vector<float> result = (va * vThat) + vThis;
-            result.CopyTo(self.float1D.Span.Slice(thisOffset + i));
+            //this.Values.tensor 保存的是torchsharp 的 tensor
+            //that.Values.tensor 同理，使用tensor 的 内置方法实现下面同样的逻辑
+            // 获取对应的子张量
+            var thisTensor = this.Values.tensor.narrow(0, thisOffset, size);
+            var thatTensor = that.Values.tensor.narrow(0, thatOffset, size);
+
+            // 执行 saxpy 操作: this = a * that + this
+            thisTensor.add_(thatTensor.mul(a));
+        }
+        else
+        {
+            var self = this;
+            int vectorSize = Vector<float>.Count;
+            Vector<float> va = new Vector<float>(a);
+
+            for (int i = 0; i < size; i += vectorSize)
+            {
+                Vector<float> vThis = self.Values.CreateVector(thisOffset + i);
+                Vector<float> vThat = that.Values.CreateVector(thatOffset + i);
+                Vector<float> result = (va * vThat) + vThis;
+                //result.CopyTo(self.float1D.Span.Slice(thisOffset + i));
+                self.Values.CopyFromVector(result, thisOffset + i);
+            }
         }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void MatmulWithBiasInplace(FloatTensor selfWeight,FloatTensor input, FloatTensor bias, int outDim, int inDim)
+    public void MatmulWithBiasInplace(FloatTensor selfWeight, FloatTensor input, FloatTensor bias, int outDim, int inDim)
     {
-        MatmulWithBias(selfWeight,input,this,bias,outDim,inDim);
+        MatmulWithBias(selfWeight, input, this, bias, outDim, inDim);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void MatmulWithBias(FloatTensor selfWeight, FloatTensor input, FloatTensor output, FloatTensor bias, int outDim, int inDim)
     {
-        int vectorSize = Vector<float>.Count;
-        int vectorizedOutDim = outDim - (outDim % vectorSize);
-
-        // 处理可以向量化的部分
-        for (int i = 0; i < vectorizedOutDim; i += vectorSize)
+        if (gpu)
         {
-            var arr = new float[vectorSize];
-            for (int j = 0; j < vectorSize; j++)
+            using (torch.no_grad())
             {
-                arr[j] = selfWeight.Dot((i + j) * inDim, input, 0, inDim, $"{output.Entry.Name} ={selfWeight.Entry.Name} * {input.Entry.Name} 前 + {bias.Entry.Name} ");
-            }
+                // 重塑权重和输入张量
+                var weightMatrix = selfWeight.Values.tensor.view(outDim, inDim);
+                var inputVector = input.Values.tensor.view(-1);
 
-            var resultVec = new Vector<float>(arr);
-            if (bias != null)
-            {
-                Vector<float> biasVec = new Vector<float>(bias.Values, i);
-                resultVec += biasVec;
-            }
+                // 执行矩阵乘法
+                var result = torch.matmul(weightMatrix, inputVector);
 
-            resultVec.CopyTo(output.Values, i);
+                // 如果有偏置，加上偏置
+                if (bias != null)
+                {
+                    result += bias.Values.tensor.view(-1);
+                }
+
+                // 将结果直接复制到输出张量
+                output.Values.tensor.copy_(result);
+            }
         }
-
-        // 处理剩余的元素
-        for (int i = vectorizedOutDim; i < outDim; i++)
+        else
         {
-            float result = selfWeight.Dot(i * inDim, input, 0, inDim, $"{output.Entry.Name} ={selfWeight.Entry.Name} * {input.Entry.Name} 前 + {bias.Entry.Name} ");
+            int vectorSize = Vector<float>.Count;
+            int vectorizedOutDim = outDim - (outDim % vectorSize);
 
-            if (bias != null)
+            // 处理可以向量化的部分
+            for (int i = 0; i < vectorizedOutDim; i += vectorSize)
             {
-                result += bias.Values[i];
+                var arr = new float[vectorSize];
+                for (int j = 0; j < vectorSize; j++)
+                {
+                    arr[j] = selfWeight.Dot((i + j) * inDim, input, 0, inDim, $"{output.Entry.Name} ={selfWeight.Entry.Name} * {input.Entry.Name} 前 + {bias.Entry.Name} ");
+                }
+
+                var resultVec = new Vector<float>(arr);
+                if (bias != null)
+                {
+                    Vector<float> biasVec = bias.Values.CreateVector(i);
+                    resultVec += biasVec;
+                }
+                output.Values.CopyFromVector(resultVec, i);
+                //resultVec.CopyTo(output.Values.values, i);
             }
 
-            output.Values[i] = result;
+            // 处理剩余的元素
+            for (int i = vectorizedOutDim; i < outDim; i++)
+            {
+                float result = selfWeight.Dot(i * inDim, input, 0, inDim, $"{output.Entry.Name} ={selfWeight.Entry.Name} * {input.Entry.Name} 前 + {bias.Entry.Name} ");
+
+                if (bias != null)
+                {
+                    result += bias.Values[i];
+                }
+
+                output.Values[i] = result;
+            }
         }
     }
-
-    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
-    //public FloatTensor AddInPlace(int thisOffset, FloatTensor that, int thatOffset, int size)
-    //{
-    //    if (size == 0) return this;
-
-    //    int vectorSize = Vector<float>.Count;
-
-    //    // 向量化处理所有元素
-    //    for (int i = 0; i < size; i += vectorSize)
-    //    {
-    //        var s1 = float1D.Span.Slice(thisOffset + i);
-    //        Vector<float> v1 = new Vector<float>(s1);
-    //        Vector<float> v2 = new Vector<float>(that.float1D.Span.Slice(thatOffset + i));
-    //        Vector<float> sum = Vector.Add(v1, v2);
-    //        sum.CopyTo(s1);
-    //    }
-
-    //    return this;
-    //}
-
-    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
-    //public FloatTensor MultiplyInPlace(int thisOffset, FloatTensor that, int thatOffset, int size)
-    //{
-    //    if (size == 0) return this;
-
-    //    int vectorSize = Vector<float>.Count;
-
-    //    // 向量化处理所有元素
-    //    for (int i = 0; i < size; i += vectorSize)
-    //    {
-    //        Vector<float> v1 = new Vector<float>(Values.AsSpan(thisOffset + i));
-    //        Vector<float> v2 = new Vector<float>(that.Values.AsSpan(thatOffset + i));
-    //        Vector<float> product = v1 * v2;
-    //        product.CopyTo(Values.AsSpan(thisOffset + i));
-    //    }
-
-    //    return this;
-    //}
-    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
-    //public FloatTensor DivideInPlace(int thisOffset, int size, float value)
-    //{
-    //    if (size == 0) return this;
-
-    //    int vectorSize = Vector<float>.Count;
-    //    Vector<float> vValue = new Vector<float>(value);
-
-    //    // 向量化处理所有元素
-    //    for (int i = 0; i < size; i += vectorSize)
-    //    {
-    //        Vector<float> v = new Vector<float>(Values.AsSpan(thisOffset + i));
-    //        Vector<float> result = Vector.Divide(v, vValue);
-    //        result.CopyTo(Values.AsSpan(thisOffset + i));
-    //    }
-    //    return this;
-    //}
-
-    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
-    //public float Sum(int thisOffset, int size)
-    //{
-    //    if (size == 0) return 0f;
-
-    //    int vectorSize = Vector<float>.Count;
-    //    Vector<float> vSum = Vector<float>.Zero;
-
-    //    // 向量化处理所有元素
-    //    for (int i = 0; i < size; i += vectorSize)
-    //    {
-    //        vSum += new Vector<float>(Values.AsSpan(thisOffset + i));
-    //    }
-
-    //    // 累加向量中的所有元素
-    //    float sum = 0f;
-    //    for (int j = 0; j < vectorSize; j++)
-    //    {
-    //        sum += vSum[j];
-    //    }
-
-    //    return sum;
-    //}
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Max(int thisOffset, int size)
@@ -276,48 +287,86 @@ public abstract partial class FloatTensor
         {
             return float.NegativeInfinity;
         }
-
-        int vectorSize = Vector<float>.Count;
-        Vector<float> vMax = new Vector<float>(float1D.Span.Slice(thisOffset));
-
+        Vector<float> vMax = Values.CreateVector(thisOffset);
         // 向量化处理所有元素
         for (int i = vectorSize; i < size; i += vectorSize)
         {
-            vMax = Vector.Max(vMax, new Vector<float>(float1D.Span.Slice(thisOffset + i)));
+            vMax = Vector.Max(vMax, Values.CreateVector(thisOffset + i));
         }
-
         // 返回向量中的最大值
         return vMax.GetElement(0);
     }
 
-    public float Reduce(int thisOffset, int size, float seed, AggregateFunction reduce)
-    {
-        float result = seed;
-        for (int i = 0; i < size; ++i)
-        {
-            result = reduce(result, Values[thisOffset + i]);
-        }
+    public static bool gpu = true;
 
-        return result;
+    public virtual void FillInPlace(int thisOffset, int size, float value)
+    {
+        if (gpu)
+        {
+            var region = Values.tensor.narrow(0, thisOffset, size);
+            // 使用 fill_ 方法将该区间填充为指定值
+            region.fill_(value);
+        }
+        else
+        {
+            MapInPlace(thisOffset, size, unused => value);
+        }
+    }
+    public void CopyTo(int thisOffset, FloatTensor that, int thatOffset, int size)
+    {
+        if (gpu)
+        {
+            var sourceRegion = this.Values.tensor.narrow(0, thisOffset, size);
+            var targetRegion = that.Values.tensor.narrow(0, thatOffset, size);
+            targetRegion.copy_(sourceRegion);
+
+            //// 创建目标索引范围
+            //var targetIndices = torch.arange(thatOffset, thatOffset + size);
+
+            //// 计算对应的源索引
+            //var sourceIndices = targetIndices - thatOffset + thisOffset;
+
+            //// 使用高级索引进行复制
+            //that.Values.tensor.index_put_(targetIndices, this.Values.tensor.index(sourceIndices));
+        }
+        else
+        {
+            that.MapWithIndexInPlace(thatOffset, size, (value, index) => this.Values[index - thatOffset + thisOffset]);
+        }
     }
 
-    public virtual FloatTensor FillInPlace(int thisOffset, int size, float value) => MapInPlace(thisOffset, size, unused => value);
-    private string ArrayToString(float[] array) => $"[{string.Join(", ", array.Select(f => f.ToString("F6")))}]";
-    public void CopyTo(int thisOffset, FloatTensor that, int thatOffset, int size) => that.MapWithIndexInPlace(thatOffset, size, (value, index) => this.Values[index - thatOffset + thisOffset]);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void MultiplyInPlace(FloatTensor that) //=> MultiplyInPlace(0, that, 0, Size);
+    {
+        if (gpu)
+        {
+            this.Values.CopyFromTensor(this.Values.tensor.multiply(that.Values.tensor));
+        }
+        else
+        {
+            MultiplyInPlace(0, that, 0, Size);
+        }
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public FloatTensor MultiplyInPlace(FloatTensor that) => MultiplyInPlace(0, that, 0, Size);
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] 
-    public FloatTensor AddInPlace(FloatTensor that) => AddInPlace(0, that, 0, Size);
-
-
+    public void AddInPlace(FloatTensor that)
+    {
+        if (gpu)
+        {
+            this.Values.tensor.add_(that.Values.tensor);
+        }
+        else
+        {
+            AddInPlace(0, that, 0, Size);
+        }
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void VectorOperation(int offset, int size, Action<Vector<float>, int> operation)
     {
         for (int i = 0; i < size; i += vectorSize)
         {
-            Vector<float> v = new Vector<float>(float1D.Span.Slice(offset + i));
+            var v = Values.CreateVector(offset + i);
             operation(v, i);
         }
     }
@@ -326,11 +375,12 @@ public abstract partial class FloatTensor
     {
         for (int i = 0; i < size; i += vectorSize)
         {
-            var t = float1D.Span.Slice(thisOffset + i);
-            Vector<float> v1 = new Vector<float>(t);
-            Vector<float> v2 = new Vector<float>(that.float1D.Span.Slice(thatOffset + i));
+            //var t = float1D.Span.Slice();
+            Vector<float> v1 = Values.CreateVector(thisOffset + i);
+            Vector<float> v2 = that.Values.CreateVector(thatOffset + i);
             Vector<float> result = operation(v1, v2);
-            result.CopyTo(t);
+            Values.CopyFromVector(result, thisOffset + i);
+            //result.CopyTo(t);
         }
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -339,37 +389,27 @@ public abstract partial class FloatTensor
         Vector<float> result = initial;
         for (int i = 0; i < size; i += vectorSize)
         {
-            Vector<float> v = new Vector<float>(float1D.Span.Slice(offset + i));
+            Vector<float> v = Values.CreateVector(offset + i);
             result = operation(result, v);
         }
         return Vector.Sum(result);
     }
-    public FloatTensor AddInPlace(int thisOffset, FloatTensor that, int thatOffset, int size)
+    public void AddInPlace(int thisOffset, FloatTensor that, int thatOffset, int size)
     {
-        VectorOperationWithTwo(thisOffset, that, thatOffset, size, Vector.Add);
-        return this;
+        if (gpu)
+        {
+
+        }
+        else
+        {
+            VectorOperationWithTwo(thisOffset, that, thatOffset, size, Vector.Add);
+        }
     }
 
-    public FloatTensor MultiplyInPlace(int thisOffset, FloatTensor that, int thatOffset, int size)
-    {
-        VectorOperationWithTwo(thisOffset, that, thatOffset, size, Vector.Multiply);
-        return this;
-    }
+    public void MultiplyInPlace(int thisOffset, FloatTensor that, int thatOffset, int size) => VectorOperationWithTwo(thisOffset, that, thatOffset, size, Vector.Multiply);
 
-    public FloatTensor DivideInPlace(int thisOffset, int size, float value)
-    {
-        Vector<float> vValue = new Vector<float>(value);
-        VectorOperation(thisOffset, size, (v, i) => Vector.Divide(v, vValue).CopyTo(float1D.Span.Slice(thisOffset + i)));
-        return this;
-    }
+    public void DivideInPlace(int thisOffset, int size, float value) =>
+        VectorOperation(thisOffset, size, (v, i) => Values.CopyFromVector(Vector.Divide(v, new Vector<float>(value)), thisOffset + i));
 
-    public float Sum(int thisOffset, int size)
-    {
-        return VectorReduce(thisOffset, size, Vector<float>.Zero, Vector.Add);
-    }
-
-    //public float Max(int thisOffset, int size)
-    //{
-    //    return VectorReduce(thisOffset, size, new Vector<float>(float.NegativeInfinity), Vector.Max);
-    //}
+    public float Sum(int thisOffset, int size) => VectorReduce(thisOffset, size, Vector<float>.Zero, Vector.Add);
 }

@@ -1,7 +1,33 @@
 ﻿using System;
+using TorchSharp;
 
 public class Weights
 {
+    public torch.Tensor LoadWeights(FloatTensor[] wq)
+    {
+        int numberOfLayers = wq.Length;
+        var layers = new List<torch.Tensor>();
+        for (int i = 0; i < numberOfLayers; i++)
+        {
+            var dims = wq[i].Entry.Dimensions;
+            layers.Add(torch.tensor(wq[i].Data).reshape(dims[1], dims[0]).contiguous());
+        }
+
+        return torch.stack(layers.ToArray()).contiguous();
+    }
+
+    public torch.Tensor TWQ;
+    public torch.Tensor TWK;
+    public torch.Tensor TWV;
+    public torch.Tensor TWO;
+    public torch.Tensor TW1;
+    public torch.Tensor TW2;
+    public torch.Tensor TW3;
+
+    public torch.Tensor TQBias;
+    public torch.Tensor TKBias;
+    public torch.Tensor TVBias;
+
     public static bool LoadToMemory { get; set; } = true;
 
     /// <summary>
@@ -37,6 +63,8 @@ public class Weights
     /// </summary>
     public FloatTensor RmsFinalWeight; // (dim,)
                                        // freq_cis for RoPE relatively positional embeddings
+
+    public torch.Tensor FreqCIS;
     /// <summary>
     /// freq_cis_real
     /// </summary>
@@ -51,42 +79,5 @@ public class Weights
     /// </summary>
     public FloatTensor Wcls; // (vocab_size, dim)
 
-    public Weights(
-        //FloatTensor tokenEmbeddingTable,
-        //FloatTensor[] rmsAttWeight,
-        //FloatTensor[] wq,
-        //FloatTensor[] wk,
-        //FloatTensor[] wv,
-        //FloatTensor[] qBias,
-        //FloatTensor[] kBias,
-        //FloatTensor[] vBias,
-        //FloatTensor[] wo,
-        //FloatTensor[] rmsFfnWeight,
-        //FloatTensor[] w1,
-        //FloatTensor[] w2,
-        //FloatTensor[] w3,
-        //FloatTensor rmsFinalWeight,
-        //FloatTensor freqCisReal,
-        //FloatTensor freqCisImag,
-        //FloatTensor wcls
-        )
-    {
-        //TokenEmbeddingTable = tokenEmbeddingTable;
-        //RmsAttWeight = rmsAttWeight;
-        //Wq = wq;
-        //Wk = wk;
-        //Wv = wv;
-        //QBias = qBias;
-        //KBias = kBias;
-        //VBias = vBias;
-        //Wo = wo;
-        //RmsFfnWeight = rmsFfnWeight;
-        //W1 = w1;
-        //W2 = w2;
-        //W3 = w3;
-        //RmsFinalWeight = rmsFinalWeight;
-        //FreqCisReal = freqCisReal;
-        //FreqCisImag = freqCisImag;
-        //Wcls = wcls;
-    }
+
 }

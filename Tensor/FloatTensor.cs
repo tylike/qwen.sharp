@@ -6,7 +6,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Buffers;
 using System;
-
+using TorchSharp;
 
 /// <summary>
 /// Over-simplified, shapeless, float tensor.
@@ -21,7 +21,7 @@ unsafe public abstract partial class FloatTensor
     int rank;
     public void SetValues(float[] values)
     {
-        this.Values = values;
+        this.Values = new FloatArray(values);
         ColCount = Entry.Dimensions[0];
         rank = Entry.Dimensions.Length;
         if (Entry.Dimensions.Length == 2)
@@ -32,64 +32,17 @@ unsafe public abstract partial class FloatTensor
         {
 
         }
-        float1D = Values;
-        ConvertToHalf();
-        CreateRowViews();
+        this.Data = values;
     }
+    public float[] Data;
+    //public Memory<float> float1D;
+    //Memory<Memory<float>> rows;
 
-    private void CreateRowViews()
-    {
-        var trows = new Memory<float>[RowCount];
-        for (int i = 0; i < RowCount; i++)
-        {
-            trows[i] = float1D.Slice(i * ColCount, ColCount);
-        }
-        rows = new Memory<Memory<float>>(trows);
-    }
+    public FloatArray Values;//{ get => _values;  }
 
-
-    public Memory<float> float1D;
-    Memory<Memory<float>> rows;
-
-    //float[] _values;
-    public float[] Values;//{ get => _values;  }
-    public FloatTensor(GGMLTensorEntry entry)
-    {
-        this.Entry = entry;
-    }
-    public Span<float> GetSpan()
-    {
-        return this.float1D.Span;
-    }
-    public Span<float> GetRow(int rowIndex)
-    {
-        return rows.Span[rowIndex].Span;
-    }
-
-    public Span<float> GetFloatSpan(int offset, int length)
-    {
-        return float1D.Span.Slice(offset, length);
-    }
-
-    //return float1D.Span.Slice(offset, length);
-    //Span<float> span = null;
-    //if (rank == 1)
-    //{
-    //    span = float1D.Span;//.Slice(offset, length);// new Span<float>(floats, offset, length);
-    //}
-    //else
-    //{
-    //    var row = offset / colCount;
-    //    span = rows[row].Span;
-    //}
-    //var y = offset % colCount;
-    //if (y == 0 && length == colCount)
-    //    return span;
-    //return span.Slice(y,length);
-
-    public abstract float[] GetFloats(int offset, int length);
+    public FloatTensor(GGMLTensorEntry entry) => this.Entry = entry;
     public GGMLTensorEntry Entry { get; set; }
-    public abstract int Size { get; }
+    public int Size => Values.Size;
     public abstract float GetFloat(int index);
     public abstract void SetFloat(int index, float value);
     public abstract GGMLType Type { get; }
@@ -117,100 +70,49 @@ unsafe public abstract partial class FloatTensor
     //    return rst.First();
     //}
 
-    private static readonly TCache<float> dotCache = new TCache<float>();
 
     public static float Dot(FloatTensor self, int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo)
     {
         return DotCore(self, thisOffset, that, thatOffset, size, callerInfo);
         //return dotCache.GetOrCompute(self.float1D.Slice(thisOffset,SampleSize), that.float1D.Slice(thatOffset,SampleSize), size, size, () => DotCore(self, thisOffset, that, thatOffset, size, callerInfo));
     }
-    public static float[] FastConcatenate(float f1, Span<float> slice1, Span<float> slice2)
-    {
-        int totalLength = 2 + slice1.Length + slice2.Length;
-        float[] rentedArray = ArrayPool<float>.Shared.Rent(totalLength);
-
-        rentedArray[0] = f1;
-        rentedArray[1] = f1;
-        slice1.CopyTo(rentedArray.AsSpan(2));
-        slice2.CopyTo(rentedArray.AsSpan(2 + slice1.Length));
-
-        float[] result = new float[totalLength];
-        Array.Copy(rentedArray, result, totalLength);
-
-        ArrayPool<float>.Shared.Return(rentedArray);
-        return result;
-    }
-    public sbyte[] Int8Values { get; private set; }
-    public float Int8Scale { get; private set; }
-
-    public Half[] HalfValues { get; private set; }
-
-    // ... 其他现有的字段和方法 ...
-
-    public void ConvertToHalf()
-    {
-        HalfValues = new Half[Values.Length];
-        for (int i = 0; i < Values.Length; i++)
-        {
-            HalfValues[i] = FloatToHalfWithClamp( Values[i]);
-        }
-    }
-    public static Half FloatToHalfWithClamp(float value)
-    {
-        if (float.IsNaN(value))
-            return Half.NaN;
-        else if (value > (float)Half.MaxValue)
-            return Half.MaxValue;
-        else if (value < (float)Half.MinValue)
-            return Half.MinValue;
-        else
-            return (Half)value;
-    }
-
-    static int SByteVectorSize = Vector<sbyte>.Count;
-
-    //static int halfVectorSize = Vector<System.Half>.Count;
-
-    /*public static float DotCore(FloatTensor self, int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo)
-    {
-        float sum = 0.0f;
-
-        for (int i = 0; i < size; i++)
-        {
-            Half a = self.HalfValues[thisOffset + i];
-            Half b = that.HalfValues[thatOffset + i];
-            sum += (float)(a * b);
-        }
-
-        return sum;
-    }*/
 
     public void LoadToGPU() { }
 
-    private static sbyte[] ConvertToInt8(float[] input, int offset, int count, float scale)
-    {
-        sbyte[] result = new sbyte[count];
-        for (int i = 0; i < count; i++)
-        {
-            result[i] = (sbyte)Math.Clamp(input[offset + i] * scale, sbyte.MinValue, sbyte.MaxValue);
-        }
-        return result;
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float DotCore(FloatTensor self, int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo)
-    {        
-        Vector<float> sumVector = Vector<float>.Zero;
-
-        for (int i = 0; i < size; i += vectorSize)
+    {
+        // 确保输入 tensor 是连续的，如果不是，则创建一个连续的副本
+        if (gpu)
         {
-            Vector<float> v1 = new Vector<float>(self.Values, thisOffset + i);
-            Vector<float> v2 = new Vector<float>(that.Values, thatOffset + i);
-            sumVector += v1 * v2;
+            using (torch.no_grad())
+            {
+                // 从指定的偏移量切片 tensor
+                var selfSlice = self.Values.tensor.slice(0, thisOffset, thisOffset + size, 1);
+                var thatSlice = that.Values.tensor.slice(0, thatOffset, thatOffset + size, 1);
+
+                // 执行点积操作
+                var result = torch.dot(selfSlice, thatSlice);
+
+                // 返回结果（标量值）
+                return result.item<float>();
+            }
+        }
+        else
+        {
+            Vector<float> sumVector = Vector<float>.Zero;
+
+            for (int i = 0; i < size; i += vectorSize)
+            {
+                Vector<float> v1 = self.Values.CreateVector(thisOffset + i);
+                Vector<float> v2 = that.Values.CreateVector(thatOffset + i);
+                sumVector += v1 * v2;
+            }
+
+            // 使用 SIMD 指令一次性计算 vectorSize 个元素的和
+            return Vector.Sum(sumVector);
         }
 
-        // 使用 SIMD 指令一次性计算 vectorSize 个元素的和
-        return Vector.Sum(sumVector);        
     }
     #endregion
 
@@ -232,94 +134,44 @@ unsafe public abstract partial class FloatTensor
         }
     }
 
-    //LogUniqueDimensions(this.Entry.Dimensions, that.Entry.Dimensions, @out.Entry.Dimensions, dim0, size);
-    //public void Matmul(FloatTensor that, FloatTensor @out, int dim0, int size) => Parallel.For(0, dim0, i => @out.Values[i] = Dot(i * size, that, 0, size));
-    private const int GPU_THRESHOLD = 1_000;
-
     public delegate float AggregateFunction(float acc, float value);
     public int Argmax(int thisOffset, int size)
     {
-        System.Diagnostics.Debug.Assert(size > 0);
-        int maxIndex = thisOffset;
-        float maxValue = this.Values[maxIndex];
-        int endIndex = thisOffset + size;
-        for (int i = thisOffset; i < endIndex; ++i)
+        if (gpu)
         {
-            float f = this.Values[i];
-            if (f > maxValue)
-            {
-                maxValue = f;
-                maxIndex = i;
-            }
+            // 获取指定区间的切片
+            var region = this.Values.tensor.narrow(0, thisOffset, size);
+
+            // 使用 argmax 找到最大值的索引
+            var maxIndex = region.argmax().item<long>();
+            // 返回全局索引（加上偏移量）
+            return (int)maxIndex + thisOffset;
         }
-        return maxIndex;
+        else
+        {
+            System.Diagnostics.Debug.Assert(size > 0);
+            int maxIndex = thisOffset;
+            float maxValue = this.Values[maxIndex];
+            int endIndex = thisOffset + size;
+            for (int i = thisOffset; i < endIndex; ++i)
+            {
+                float f = this.Values[i];
+                if (f > maxValue)
+                {
+                    maxValue = f;
+                    maxIndex = i;
+                }
+            }
+            return maxIndex;
+        }
     }
 
     public int Argmax() => Argmax(0, Size);
 
-    private static MatmulDelegate matmulMethod;
     public static bool DebugForParallel = true;
-    //private static void InitializeComputeMethods()
-    //{
-    //    if (IsGPUAvailable() && GPU_THRESHOLD > 0)
-    //    {
-    //        matmulMethod = GPUMatmul;
-    //    }
-    //    else
-    //    {
-    //        matmulMethod = CPUMatmul;
-    //        cpuDotProduct = Dot;
-    //    }
-    //}
 
     #region matmul
-    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
-    //public void Matmul(FloatTensor that, FloatTensor @out, int rowCounts, int perRowSize) => CPUMatmul(this, that, @out, rowCounts, perRowSize);
 
-    static FloatTensor()
-    {
-        //InitializeComputeMethods();
-    }
-    public static bool IsGPUAvailable() => false;
-
-    //public static void CPUMatmul(FloatTensor a, FloatTensor b, FloatTensor @out, int rows, int cols)
-    //{
-    //    var found = true;
-    //    var rst = TensorOperationCache<float>.GetCachedResult(a.float1D , b.float1D, () =>
-    //    {
-    //        found = false;
-    //        CPUMatmulCore(a, b, @out, rows, cols);
-    //        var temp = new float[rows];
-    //        @out.Values.CopyTo(temp, 0);
-    //        return temp;
-    //    });
-    //    if (found)
-    //    {
-    //        rst.CopyTo(@out.Values, 0);
-    //    }
-    //}
-
-
-    private static readonly CustomConcurrentDictionary monitorInfos = new();
-
-    public const int SampleSize = 10; // 采样的元素数量，可以根据需要调整
-
-    //public static void SaveMonitorInfoToCsv(string filePath)
-    //{
-
-    //    using (var writer = new StreamWriter(filePath))
-    //    {
-    //        writer.WriteLine("CallSite,RowCounts,PerRowSize,SelfSample,ThatSample,Count");
-
-    //        foreach (var info in monitorInfos.Values.Where(i => i.Count > 1))
-    //        {
-    //            string selfSampleStr = string.Join("|", info.SelfSample);
-    //            string thatSampleStr = string.Join("|", info.ThatSample);
-
-    //            writer.WriteLine($"{info.CallSite},{info.RowCounts},{info.PerRowSize},\"{selfSampleStr}\",\"{thatSampleStr}\",{info.Count}");
-    //        }
-    //    }
-    //}
     public void MatmulInplace(FloatTensor self, FloatTensor that, int rowCounts, int perRowSize, [CallerLineNumber] int? line = null)
     {
         MatmulCore(self, that, this, rowCounts, perRowSize, line);
@@ -328,83 +180,87 @@ unsafe public abstract partial class FloatTensor
     {
         MatmulCore(this, that, output, rowCounts, perRowSize, line);
     }
-
-
     public static void MatmulCore(FloatTensor self, FloatTensor that, FloatTensor output, int rowCounts, int perRowSize, [CallerLineNumber] int? line = null)
     {
-        //FloatTensor self,
-        if (DebugForParallel)
+        if (gpu)
         {
-            Parallel.For(0, rowCounts,
-                i => output.Values[i] =
-                    Dot(self, i * perRowSize, that, 0, perRowSize, line.ToString())
-            );
+            // 成功
+            var selfReshaped = self.Values.tensor.view(rowCounts, perRowSize);
+            var thatReshaped = that.Values.tensor;//.view(-1, perRowSize).t(); // 转置以便进行矩阵乘法
+
+            // 执行矩阵乘法
+            var result = torch.matmul(selfReshaped, thatReshaped);
+
+            // 将结果复制到输出 tensor
+            //output.copy_(result.view(-1));
+            output.Values.CopyFromTensor(result);
         }
         else
         {
-            for (int i = 0; i < rowCounts; i++)
+            if (DebugForParallel)
             {
-                output.Values[i] =
-                    Dot(self, i * perRowSize, that, 0, perRowSize, line.ToString());
+                Parallel.For(0, rowCounts,
+                    i => output.Values[i] =
+                        Dot(self, i * perRowSize, that, 0, perRowSize, line.ToString())
+                );
+            }
+            else
+            {
+                for (int i = 0; i < rowCounts; i++)
+                {
+                    output.Values[i] =
+                        Dot(self, i * perRowSize, that, 0, perRowSize, line.ToString());
+                }
             }
         }
-    }
-
-    private static void GPUMatmul(FloatTensor self, FloatTensor that, FloatTensor output, int rowCounts, int perRowSize)
-    {
-        throw new NotImplementedException();
-        //GPU.Instance.Matmul(self, that, output.Values, rowCounts, perRowSize);
     }
     #endregion
 
     public void RMSNormInPlace(FloatTensor inTensor, FloatTensor weight, int size, float eps)
     {
-        FloatTensor outTensor = this;
-        int vectorSize = Vector<float>.Count;
-        int vectorizedSize = size - (size % vectorSize);
-
-        // Calculate sum of squares
-        Vector<float> sumVector = Vector<float>.Zero;
-        for (int i = 0; i < vectorizedSize; i += vectorSize)
+        if (gpu)
         {
-            Vector<float> vec = new Vector<float>(inTensor.Values, i);
-            sumVector += vec * vec;
+            // 确保输入张量的大小正确
+            var input = inTensor.Values.tensor.narrow(0, 0, size);
+            var w = weight.Values.tensor.narrow(0, 0, size);
+
+            // 计算平方和的均值
+            var mean_square = input.pow(2).mean();
+
+            // 添加 eps 并取平方根的倒数
+            var inv_rms = torch.rsqrt(mean_square + eps);
+
+            // 归一化并应用权重
+            this.Values.tensor.narrow(0, 0, size).copy_(input * inv_rms * w);
         }
-        float sumOfSquares = Vector.Sum(sumVector);
-
-        // Handle remaining elements
-        for (int i = vectorizedSize; i < size; i++)
+        else
         {
-            float xi = inTensor.Values[i];
-            sumOfSquares += xi * xi;
-        }
+            FloatTensor outTensor = this;
+            int vectorSize = Vector<float>.Count;
 
-        sumOfSquares /= size;
-        sumOfSquares += eps;
-        float scale = 1.0f / MathF.Sqrt(sumOfSquares);
+            // Calculate sum of squares
+            Vector<float> sumVector = Vector<float>.Zero;
+            for (int i = 0; i < size; i += vectorSize)
+            {
+                Vector<float> vec = inTensor.Values.CreateVector(i);
+                sumVector += vec * vec;
+            }
+            float sumOfSquares = Vector.Sum(sumVector);
 
-        // Normalize and scale
-        Vector<float> scaleVector = new Vector<float>(scale);
-        Vector<float> outVector, inVector, weightVector;
+            sumOfSquares /= size;
+            sumOfSquares += eps;
+            float scale = 1.0f / MathF.Sqrt(sumOfSquares);
 
-        for (int i = 0; i < vectorizedSize; i += vectorSize)
-        {
-            inVector = new Vector<float>(inTensor.Values, i);
-            weightVector = new Vector<float>(weight.Values, i);
-            outVector = weightVector * (scaleVector * inVector);
-            outVector.CopyTo(outTensor.Values, i);
-        }
-
-        // Handle remaining elements
-        for (int i = vectorizedSize; i < size; i++)
-        {
-            outTensor.Values[i] = weight.Values[i] * (scale * inTensor.Values[i]);
+            // Normalize and scale
+            Vector<float> scaleVector = new Vector<float>(scale);
+            for (int i = 0; i < size; i += vectorSize)
+            {
+                Vector<float> inVector = inTensor.Values.CreateVector(i);
+                Vector<float> weightVector = weight.Values.CreateVector(i);
+                Vector<float> outVector = weightVector * (scaleVector * inVector);
+                //outVector.CopyTo(outTensor.Values.values, i);
+                outTensor.Values.CopyFromVector(outVector, i);
+            }
         }
     }
-
-
 }
-
-public delegate float DotProductDelegate(FloatTensor self, int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo);
-
-public delegate void MatmulDelegate(FloatTensor self, FloatTensor that, FloatTensor output, int rowCounts, int perRowSize);
