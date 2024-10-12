@@ -271,4 +271,72 @@ public sealed class Q8_0FloatTensor : FloatTensor
         }
         return result;
     }
+
+    public override float Dot(int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo)
+    {
+        return 
+            VectorDot(thisOffset, that.float1D.Span, thatOffset, size);
+            //base.Dot(thisOffset, that, thatOffset, size, callerInfo);
+    }
+
+    public float VectorDot(int thisOffset, ReadOnlySpan<float> that, int thatOffset, int size)
+    {
+        float result = 0f;
+        int j = 0;
+
+        // Align thisOffset to blockSize
+        int alignmentBound = Math.Min(size, (blockSize - (thisOffset % blockSize)) % blockSize);
+        if (alignmentBound > 0)
+        {
+            for (int i = 0; i < alignmentBound; i++)
+            {
+                result += DeQuantize(thisOffset + i) * that[thatOffset + i];
+            }
+            j += alignmentBound;
+        }
+
+        // Main loop using SIMD
+        int upperBound = size / blockSize * blockSize;
+        if (Avx2.IsSupported && Vector256.IsHardwareAccelerated)
+        {
+            Vector256<float> sum = Vector256<float>.Zero;
+
+            for (; j < upperBound; j += blockSize)
+            {
+                int blockOffset = (thisOffset + j) / blockSize * typeSize;
+                float scale = DeQuantize(thisOffset + j); // Using the first value's scale for the block
+
+                Vector256<float> scaleVec = Vector256.Create(scale);
+                Vector256<sbyte> quantVec = Vector256.Create(_memorySegment.Span.Slice(blockOffset + 2, 32).ToArray()).AsSByte();
+                Vector256<float> thatVec = Vector256.Create(that.Slice(thatOffset + j, 32).ToArray());
+
+                Vector256<int> quantInt =  quantVec.AsInt32() ;
+                Vector256<float> quantFloat = Vector256.ConvertToSingle(quantInt);
+                Vector256<float> product = Avx.Multiply(quantFloat, thatVec);
+                sum = Avx.Add(sum, Avx.Multiply(product, scaleVec));
+            }
+
+            result += Vector256.Sum(sum);
+        }
+        else
+        {
+            // Fallback for non-AVX2 systems
+            for (; j < upperBound; j += blockSize)
+            {
+                for (int k = 0; k < blockSize; k++)
+                {
+                    result += DeQuantize(thisOffset + j + k) * that[thatOffset + j + k];
+                }
+            }
+        }
+
+        // Remaining entries
+        for (; j < size; j++)
+        {
+            result += DeQuantize(thisOffset + j) * that[thatOffset + j];
+        }
+
+        return result;
+    }
+
 }
