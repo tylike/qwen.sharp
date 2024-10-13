@@ -11,9 +11,9 @@ using LLama.Native;
 using System.Numerics;
 using TorchSharp;
 //var t = GGUF.LoadModel(@"D:\model\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf");"D:\movie\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf"
-var q8 = @"C:\Users\foreach\Downloads\qwen2.5-0.5b-instruct-q8_0.gguf";
+//var q8 = @"C:\Users\foreach\Downloads\qwen2.5-0.5b-instruct-q8_0.gguf";
 Console.WriteLine($"vector<int>.count:{Vector<short>.Count}");
-//var q8 = @"D:\model\qwen1_5-1_8b-chat-q8_0.gguf";
+var q8 = @"D:\model\qwen2.5-0.5b-instruct-q8_0.gguf";
 
 if (torch.cuda.is_available())
 {

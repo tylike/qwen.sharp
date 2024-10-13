@@ -16,6 +16,9 @@ public class Weights
         return torch.stack(layers.ToArray()).contiguous();
     }
 
+    /// <summary>
+    /// 2D:(layer, n_heads * head_size)
+    /// </summary>
     public torch.Tensor TWQ;
     public torch.Tensor TWK;
     public torch.Tensor TWV;
@@ -32,52 +35,96 @@ public class Weights
 
     /// <summary>
     /// token_embedding_table
+    /// 2D:(vocab_size, dim)
     /// </summary>
-    public FloatTensor TokenEmbeddingTable; // (vocab_size, dim)    
+    public FloatTensor TokenEmbeddingTable;
 
     /// <summary>
-    /// rms_att_weight
+    /// rms_att_weight    
+    /// 2D:(layer, dim) rmsnorm weights
     /// </summary>
-    public FloatTensor[] RmsAttWeight; // (layer, dim) rmsnorm weights
-                                       // weights for matmuls
-    public FloatTensor[] Wq; // (layer, n_heads * head_size)
-    public FloatTensor[] Wk; // (layer, n_kv_heads, head_size)
-    public FloatTensor[] Wv; // (layer, n_kv_heads * head_size)
-    public FloatTensor[] Wo; // (layer, n_heads * head_size, dim)
+    public FloatTensor[] RmsAttWeight; 
 
-    public FloatTensor[] QBias; // (layer, dim)
-    public FloatTensor[] KBias; // (layer, kv_dim)
-    public FloatTensor[] VBias; // (layer, kv_dim)
+    // weights for matmuls
+    /// <summary>
+    /// 2D:(layer, n_heads * head_size)
+    /// </summary>
+    public FloatTensor[] Wq; 
+    /// <summary>
+    /// 3D:(layer, n_kv_heads, head_size)
+    /// </summary>
+    public FloatTensor[] Wk; 
+    /// <summary>
+    /// 2D:(layer, n_kv_heads * head_size)
+    /// </summary>
+    public FloatTensor[] Wv; 
+    /// <summary>
+    /// 3D:(layer, n_heads * head_size, dim)
+    /// </summary>
+    public FloatTensor[] Wo; 
+    /// <summary>
+    /// 2D:(layer, dim)
+    /// </summary>
+    public FloatTensor[] QBias;
+    /// <summary>
+    /// 2D:(layer, kv_dim)
+    /// </summary>
+    public FloatTensor[] KBias;
+    /// <summary>
+    /// 2D:(layer, kv_dim)
+    /// </summary>
+    public FloatTensor[] VBias;
+
     /// <summary>
     /// rms_ffn_weight
+    /// 24X2D:(layer, dim)
     /// </summary>
-    public FloatTensor[] RmsFfnWeight; // (layer, dim)
-                                       // weights for ffn
-    public FloatTensor[] W1; // (layer, hidden_dim, dim)
-    public FloatTensor[] W2; // (layer, dim, hidden_dim)
-    public FloatTensor[] W3; // (layer, hidden_dim, dim)
-                             // public final rmsnorm
+    public FloatTensor[] RmsFfnWeight;
+    // weights for ffn
+    /// <summary>
+    /// 24X3D(layer, hidden_dim, dim)
+    /// </summary>
+    public FloatTensor[] W1;
+
+    /// <summary>
+    /// (layer, dim, hidden_dim)
+    /// </summary>
+    public FloatTensor[] W2;
+    /// <summary>
+    /// (layer, hidden_dim, dim)
+    /// </summary>
+    public FloatTensor[] W3; 
+    
+    // public final rmsnorm
 
     /// <summary>
     /// rms_final_weight
+    /// (dim,)
     /// </summary>
-    public FloatTensor RmsFinalWeight; // (dim,)
-                                       // freq_cis for RoPE relatively positional embeddings
+    public FloatTensor RmsFinalWeight;
+    
+    // freq_cis for RoPE relatively positional embeddings
 
     public torch.Tensor FreqCIS;
     /// <summary>
     /// freq_cis_real
+    /// (seq_len, head_size/2)
     /// </summary>
-    public FloatTensor FreqCisReal; // (seq_len, head_size/2)
+    public FloatTensor FreqCisReal;
     /// <summary>
     /// freq_cis_imag
+    /// (seq_len, head_size/2)
     /// </summary>
-    public FloatTensor FreqCisImag; // (seq_len, head_size/2)
-                                    // (optional) classifier weights for the logits, on the last layer
+    public FloatTensor FreqCisImag; 
+
+    
+    // (optional) classifier weights for the logits, on the last layer
+    
     /// <summary>
     /// wcls
+    /// (vocab_size, dim)
     /// </summary>
-    public FloatTensor Wcls; // (vocab_size, dim)
+    public FloatTensor Wcls;
 
 
 }

@@ -319,15 +319,6 @@ public abstract partial class FloatTensor
             var sourceRegion = this.Values.tensor.narrow(0, thisOffset, size);
             var targetRegion = that.Values.tensor.narrow(0, thatOffset, size);
             targetRegion.copy_(sourceRegion);
-
-            //// 创建目标索引范围
-            //var targetIndices = torch.arange(thatOffset, thatOffset + size);
-
-            //// 计算对应的源索引
-            //var sourceIndices = targetIndices - thatOffset + thisOffset;
-
-            //// 使用高级索引进行复制
-            //that.Values.tensor.index_put_(targetIndices, this.Values.tensor.index(sourceIndices));
         }
         else
         {

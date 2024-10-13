@@ -34,6 +34,7 @@ unsafe public abstract partial class FloatTensor
         }
         this.Data = values;
     }
+
     public float[] Data;
     //public Memory<float> float1D;
     //Memory<Memory<float>> rows;

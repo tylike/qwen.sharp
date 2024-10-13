@@ -272,13 +272,6 @@ public sealed class Q8_0FloatTensor : FloatTensor
         return result;
     }
 
-    public override float Dot(int thisOffset, FloatTensor that, int thatOffset, int size, string callerInfo)
-    {
-        return 
-            VectorDot(thisOffset, that.float1D.Span, thatOffset, size);
-            //base.Dot(thisOffset, that, thatOffset, size, callerInfo);
-    }
-
     public float VectorDot(int thisOffset, ReadOnlySpan<float> that, int thatOffset, int size)
     {
         float result = 0f;

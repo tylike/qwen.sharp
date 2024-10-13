@@ -13,7 +13,7 @@ public class Llama3
         {
             Options options = Options.ParseOptions(new[] {
                 "-m", args[1],
-                "-p","写一个c#的排序算法"
+                "-p","写一个c#排序算法"
             });
             options.Temperature = 0f;
             options.MaxTokens = 8192;
@@ -22,7 +22,7 @@ public class Llama3
             options.Echo = false;
             options.SystemPrompt = "";// "你是一个实用助手,你的名字是“三哥”,按要求回答用户问题!中文回答用户问题。";
             options.Interactive = false;
-            options.Wait = false;
+            options.Wait = true;
             ModelPath = args[1];
             //var mp = new ModelParams ( options.ModelPath );
             //var weights = LLama.LLamaWeights.LoadFromFile(mp);
@@ -105,7 +105,7 @@ public class Llama3
 
         for (int position = startPosition; position < maxTokens; position++)
         {
-            Model.Forward(model, state, token, position);
+            //Model.Forward(model, state, token, position);
             TransformerForward.Forward(model, state, token, position);
 
             if (promptIndex == 0)
