@@ -37,6 +37,8 @@ class GPUProgram
             }
         }
 
+        PrintTensor(KeyCache, "KeyCache");
+
         // 设置 indices
         int[] id = [
             0,1,2,3,4,5,
@@ -51,10 +53,10 @@ class GPUProgram
 
         var stringCount = 4;
 
-        for(int i = 0; i < layerCount; i++)
+        for (int i = 0; i < layerCount; i++)
         {
             var x = calc(i, stringCount);
-            PrintTensor(x);
+            PrintTensor(x, $"K[layerIndex={i}]");
         }
     }
     static void PrintTensor(Tensor tensor, string name = "张量")
@@ -104,9 +106,10 @@ class GPUProgram
 
     static void PrintTensor3D(Tensor tensor)
     {
+
         for (int i = 0; i < tensor.shape[0]; i++)
         {
-            Console.WriteLine($"切片 [{i}]:");
+            //Console.WriteLine($"{name} - [{i}]:");
             PrintTensor2D(tensor[i]);
             Console.WriteLine();
         }
