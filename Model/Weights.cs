@@ -20,15 +20,29 @@ public class Weights
     /// 2D:(layer, n_heads * head_size)
     /// </summary>
     public torch.Tensor TWQ;
+    /// <summary>
+    /// 3D:(layer, n_kv_heads, head_size)
+    /// </summary>
     public torch.Tensor TWK;
+    /// <summary>
+    /// 2D:(layer, n_kv_heads * head_size)
+    /// </summary>
     public torch.Tensor TWV;
     public torch.Tensor TWO;
     public torch.Tensor TW1;
     public torch.Tensor TW2;
     public torch.Tensor TW3;
-
+    /// <summary>
+    /// 2D:(layer:24, dim:896)
+    /// </summary>
     public torch.Tensor TQBias;
+    /// <summary>
+    /// 2D:(layer, kv_dim)
+    /// </summary>
     public torch.Tensor TKBias;
+    /// <summary>
+    /// 2D:(layer, kv_dim)
+    /// </summary>
     public torch.Tensor TVBias;
 
     public static bool LoadToMemory { get; set; } = true;
@@ -51,11 +65,11 @@ public class Weights
     /// </summary>
     public FloatTensor[] Wq; 
     /// <summary>
-    /// 3D:(layer, n_kv_heads, head_size)
+    /// 3D:(layer, n_kv_heads, head_size) 2D:(layer, n_kv_heads * head_size)
     /// </summary>
     public FloatTensor[] Wk; 
     /// <summary>
-    /// 2D:(layer, n_kv_heads * head_size)
+    /// 
     /// </summary>
     public FloatTensor[] Wv; 
     /// <summary>

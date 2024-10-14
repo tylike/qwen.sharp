@@ -8,6 +8,9 @@ public class Info
 public class State
 {
     public FloatTensor X;
+    /// <summary>
+    /// config.dim:896
+    /// </summary>
     public FloatTensor XB;
     public FloatTensor XB2;
     public FloatTensor HB;

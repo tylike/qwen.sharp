@@ -4,7 +4,8 @@ using TorchSharp;
 using static TorchSharp.torch;
 
 public static class TransformerForward
-{
+{        // 合并 kIndices 和 vIndices
+    static Tensor indices;
     public static FloatTensor Forward(Model model, State state, int token, int position)
     {
         using (torch.no_grad())
@@ -22,6 +23,15 @@ public static class TransformerForward
         int kvDim = (config.Dim * config.NumberOfKeyValueHeads) / config.NumberOfHeads;
         int kvMul = config.NumberOfHeads / config.NumberOfKeyValueHeads; // 多查询中 kv 共享的整数乘数
         float sqrtHeadSize = (float)Math.Sqrt(headSize);
+
+        indices =
+        torch.arange(0, config.NumberOfHeads) //, device: state.TKeyCache.device)
+        .div(kvMul, rounding_mode: RoundingMode.floor)
+        .mul(headSize)
+        .unsqueeze(-1)
+        .expand(-1, headSize)
+        .add(torch.arange(0, headSize));
+        indices = indices.view(-1);//, device: state.TKeyCache.device));
 
         // 将 token 嵌入复制到 x
         weights.TokenEmbeddingTable.CopyTo(token * dim, state.X, 0, dim);
@@ -139,40 +149,41 @@ public static class TransformerForward
 
     private static void ComputeAttention(State state, int position, Configuration config, Weights weights, int dim, int headSize, int kvDim, int kvMul, float sqrtHeadSize, int layerIndex)
     {
+        //n_heads:14
+        //headSize:64
+        //dim:896
+        //layers:24
+
+        //[896] =  matmul([896X896] , [896]).add([896])
         state.TQ = matmul(weights.TWQ[layerIndex], state.XB.Values.tensor).add(weights.TQBias[layerIndex]);
+        //[128] =  matmul([128X896], [896]).add([128])
         state.TK = matmul(weights.TWK[layerIndex], state.XB.Values.tensor).add(weights.TKBias[layerIndex]);
         state.TV = matmul(weights.TWV[layerIndex], state.XB.Values.tensor).add(weights.TVBias[layerIndex]);
+        //[128] =  matmul([128X896], [896]).add([128])
 
         ComputeRope(state, position, config, weights);
-
+        //[24,8192,128][layerIndex,position] = [128]
         state.TKeyCache[layerIndex, position] = (state.TK);
+        //[24,8192,128][...] = [128]
         state.TValueCache[layerIndex, position] = (state.TV);
 
         int seqLen = position + 1;
 
         var Q = state.TQ.view(config.NumberOfHeads, headSize, 1);
 
-        // 合并 kIndices 和 vIndices
-        var indices = torch.arange(0, config.NumberOfHeads, device: state.TKeyCache.device)
-            .div(kvMul, rounding_mode: RoundingMode.floor)
-            .mul(headSize)
-            .unsqueeze(-1)
-            .expand(-1, headSize)
-            .add(torch.arange(0, headSize, device: state.TKeyCache.device));
-
-        // 预分配 K 和 V 张量
+        //// 预分配 K 和 V 张量
         var K = torch.empty(new long[] { config.NumberOfHeads, headSize, seqLen }, device: state.TKeyCache.device);
         var V = torch.empty(new long[] { config.NumberOfHeads, headSize, seqLen }, device: state.TValueCache.device);
-        
-        // 填充 K 和 V
+        //填充 K 和 V
         for (int t = 0; t < seqLen; t++)
         {
-            var kSlice = state.TKeyCache[layerIndex, t].index_select(0, indices.view(-1)).view(config.NumberOfHeads, headSize);
-            var vSlice = state.TValueCache[layerIndex, t].index_select(0, indices.view(-1)).view(config.NumberOfHeads, headSize);
+            var kSlice = state.TKeyCache[layerIndex, t].index_select(0, indices).view(config.NumberOfHeads, headSize);
+            var vSlice = state.TValueCache[layerIndex, t].index_select(0, indices).view(config.NumberOfHeads, headSize);
 
             K.select(2, t).copy_(kSlice);
             V.select(2, t).copy_(vSlice);
         }
+
         //==================================================================================
 
         var scores = bmm(Q.transpose(1, 2), K).squeeze(1) / sqrt((double)headSize);
@@ -181,7 +192,6 @@ public static class TransformerForward
 
         // 使用转置来匹配之前的维度顺序
         V = V.transpose(1, 2);
-
 
         var output = torch.bmm(attentionWeights.unsqueeze(1), V).squeeze(1).view(-1);
 
