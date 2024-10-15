@@ -83,7 +83,9 @@ public class Llama3
         }
     }
 
-    public static List<int> GenerateTokens(Model model, State state, int startPosition, List<int> promptTokens, HashSet<int> stopTokens, int maxTokens, ISampler sampler, bool echo, Action<int> onTokenGenerated)
+    public static List<int> GenerateTokens(Model model, State state, int startPosition, List<int> promptTokens, HashSet<int> stopTokens, int maxTokens, ISampler sampler, bool echo, Action<int> onTokenGenerated
+        
+        )
     {
         var allResult = new List<int>();
         Console.WriteLine("生成符号");
@@ -102,7 +104,7 @@ public class Llama3
         for (int position = startPosition; position < maxTokens; position++)
         {
             //Model.Forward(model, state, token, position);
-            TransformerForward.Forward(model, state, token, position);
+            TransformerForward.Forward(model, state, token, position);            
 
             if (promptIndex < promptTokens.Count)
             {
@@ -166,6 +168,7 @@ public class Llama3
         });
 
         var stopTokens = chatFormat.GetStopTokens();
+        //var t = new Transformer(model);
         var responseTokens = GenerateTokens(model, state, 0, chatSession.Tokens, stopTokens, options.MaxTokens, sampler, options.Echo, token =>
         {
             if (options.Stream && !model.Tokenizer.IsSpecialToken(token))
@@ -220,6 +223,7 @@ public class Llama3
             conversationTokens.AddRange(chatFormat.EncodeMessage(new Message(Role.USER, userText)));
             conversationTokens.AddRange(chatFormat.EncodeHeader(new Message(Role.ASSISTANT, "")));
             HashSet<int> stopTokens = chatFormat.GetStopTokens();
+            //var t = new Transformer(model);
             List<int> responseTokens = GenerateTokens(model, state, startPosition, conversationTokens.GetRange(startPosition, conversationTokens.Count - startPosition), stopTokens, options.MaxTokens, sampler, options.Echo, token =>
             {
                 if (options.Stream)

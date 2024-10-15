@@ -11,6 +11,8 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<Compile Remove="GGUF\GGUFHeader.cs" />
+		<Compile Remove="GGUF\GGUFReader.cs" />
 		<Compile Remove="Model\GPU.cs" />
 		<Compile Remove="Model\TCache.cs" />
 		<Compile Remove="Model\Tokenizer.bak.cs" />
