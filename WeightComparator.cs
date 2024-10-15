@@ -7,28 +7,28 @@ public class WeightComparator
         using (StreamWriter writer = new StreamWriter(outputFilePath))
         {
             writer.WriteLine("Weight Comparison Results:");
-            CompareTensor("TokenEmbeddingTable", weights.TokenEmbeddingTable, writer);
+            //CompareTensor("TokenEmbeddingTable", weights.TokenEmbeddingTable, writer);
 
-            CompareTensorArray("AttentionRMSWeights", weights.RmsAttWeight, writer);
-            CompareTensorArray("Wq", weights.Wq, writer);
-            CompareTensorArray("Wk", weights.Wk, writer);
-            CompareTensorArray("Wv", weights.Wv, writer);
-            CompareTensorArray("Wo", weights.Wo, writer);
+            //CompareTensorArray("AttentionRMSWeights", weights.RmsAttWeight, writer);
+            //CompareTensorArray("Wq", weights.Wq, writer);
+            //CompareTensorArray("Wk", weights.Wk, writer);
+            //CompareTensorArray("Wv", weights.Wv, writer);
+            //CompareTensorArray("Wo", weights.Wo, writer);
 
-            CompareTensorArray("FeedForwardRMSWeights", weights.RmsFfnWeight, writer);
+            //CompareTensorArray("FeedForwardRMSWeights", weights.RmsFfnWeight, writer);
 
-            CompareTensorArray("W1", weights.W1, writer);
-            CompareTensorArray("W2", weights.W2, writer);
-            CompareTensorArray("W3", weights.W3, writer);
-
-
+            //CompareTensorArray("W1", weights.W1, writer);
+            //CompareTensorArray("W2", weights.W2, writer);
+            //CompareTensorArray("W3", weights.W3, writer);
 
 
-            CompareTensor("FinalRMSWeight", weights.RmsFinalWeight, writer);
-            CompareTensor("RopeFreqsReal", weights.FreqCisReal, writer);
-            CompareTensor("RopeFreqsImag", weights.FreqCisImag, writer);
 
-            CompareTensor("OutputMatmul", weights.Wcls, writer);
+
+            //CompareTensor("FinalRMSWeight", weights.RmsFinalWeight, writer);
+            //CompareTensor("RopeFreqsReal", weights.FreqCisReal, writer);
+            //CompareTensor("RopeFreqsImag", weights.FreqCisImag, writer);
+
+            //CompareTensor("OutputMatmul", weights.Wcls, writer);
         }
 
         Console.WriteLine($"Comparison results have been written to: {outputFilePath}");

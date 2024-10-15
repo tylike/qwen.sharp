@@ -4,6 +4,8 @@ using TorchSharp;
 
 public static class ModelLoader
 {
+    public static torch.ScalarType DType => torch.ScalarType.Float16;
+
     private const string TokenizerLlama3Model = "gpt2";
     private const string Llama3Pattern = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
     private const string QWen2Pattern = "(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
@@ -92,7 +94,13 @@ public static class ModelLoader
 
         return new Tokenizer(vocabulary, merges, QWen2Pattern, specialTokens, tokenTypes, modelFilePath);
     }
-
+    static void Parallel_Invoke(params Action[] actions)
+    {
+        foreach (var action in actions)
+        {
+            action.Invoke();
+        }
+    }
     private static Weights LoadWeights(Dictionary<string, GGMLTensorEntry> tensorEntries, Configuration config, Dictionary<string, object> metadata)
     {
         var sw = Stopwatch.StartNew();
@@ -101,50 +109,54 @@ public static class ModelLoader
         var ropeScaling = metadata.ContainsKey("general.basename") && metadata["general.basename"].Equals("Meta-Llama-3.1".ToLower());
 
         var configLayerCount = config.NumberOfLayers;
-        Parallel.Invoke(() =>
+        Parallel_Invoke(() =>
         {
             var embeddingTokenTables = GGUF.LoadQuantized(tensorEntries["token_embd.weight"]);
-            w.TokenEmbeddingTable = embeddingTokenTables;//1
+            var dim = embeddingTokenTables.Entry.Dimensions;
+            w.TokenEmbeddingTable = torch.tensor(embeddingTokenTables.Data, dtype: DType).reshape(dim[1], dim[0]);//1
+            Console.WriteLine(w.TokenEmbeddingTable);
 
         }, () =>
         {
-            w.RmsFinalWeight = GGUF.LoadQuantized(tensorEntries["output_norm.weight"]);//14
+            w.RmsFinalWeight = torch.tensor(GGUF.LoadQuantized(tensorEntries["output_norm.weight"]).Data, dtype: DType);//14
         },
         () =>
         {
-            w.Wcls = GGUF.LoadQuantized(tensorEntries["output.weight"]);//17
+            var Wcls = GGUF.LoadQuantized(tensorEntries["output.weight"]);//17
+            w.TWcls = torch.tensor(Wcls.Data, dtype: DType).reshape(Wcls.Entry.Dimensions[1], Wcls.Entry.Dimensions[0]);
         }, () =>
         {
             //embeddingTokenTables.GetFloat(0);
+            var raw = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_norm.weight"]);//2
+            w.RmsAttWeight = torch.tensor(raw.SelectMany(x => x.Data).ToArray(), dtype: DType).reshape(raw.Length, -1);
+            var Wq = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_q.weight"]);//3
+            var Wk = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_k.weight"]);//4
+            var Wv = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_v.weight"]);//5
 
-            w.RmsAttWeight = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_norm.weight"]);//2
-            w.Wq = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_q.weight"]);//3
-            w.Wk = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_k.weight"]);//4
-            w.Wv = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_v.weight"]);//5
+            w.TWQ = w.LoadWeights(Wq);
+            w.TWK = w.LoadWeights(Wk);
+            w.TWV = w.LoadWeights(Wv);
 
-            w.TWQ = w.LoadWeights(w.Wq);
-            w.TWK = w.LoadWeights(w.Wk);
-            w.TWV = w.LoadWeights(w.Wv);
+            var QBias = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_q.bias"]);//6
+            var KBias = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_k.bias"]);//7
+            var VBias = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_v.bias"]);//8
 
-            w.QBias = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_q.bias"]);//6
-            w.KBias = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_k.bias"]);//7
-            w.VBias = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_v.bias"]);//8
+            w.TQBias = torch.tensor(QBias.SelectMany(x => x.Data).ToArray(), dtype: DType).reshape(QBias.Length, -1);
+            w.TKBias = torch.tensor(KBias.SelectMany(x => x.Data).ToArray(), dtype: DType).reshape(KBias.Length, -1);
+            w.TVBias = torch.tensor(VBias.SelectMany(x => x.Data).ToArray(), dtype: DType).reshape(VBias.Length, -1);
 
-            w.TQBias = torch.tensor(w.QBias.SelectMany(x => x.Data).ToArray()).reshape(w.QBias.Length, -1);
-            w.TKBias = torch.tensor(w.KBias.SelectMany(x => x.Data).ToArray()).reshape(w.KBias.Length, -1);
-            w.TVBias = torch.tensor(w.VBias.SelectMany(x => x.Data).ToArray()).reshape(w.VBias.Length, -1);
+            var wo = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_output.weight"]);//9
+            w.TWO = w.LoadWeights(wo);
 
-            w.Wo = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.attn_output.weight"]);//9
-            w.TWO = w.LoadWeights(w.Wo);
+            var rfw = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_norm.weight"]);//10
+            w.RmsFfnWeight = torch.tensor(rfw.SelectMany(x => x.Data).ToArray(), dtype: DType).reshape(rfw.Length, -1);
 
-            w.RmsFfnWeight = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_norm.weight"]);//10
-
-            w.W1 = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_gate.weight"]);//11
-            w.W2 = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_down.weight"]);//12
-            w.W3 = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_up.weight"]);//13
-            w.TW1 = w.LoadWeights(w.W1);
-            w.TW2 = w.LoadWeights(w.W2);
-            w.TW3 = w.LoadWeights(w.W3);
+            var W1 = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_gate.weight"]);//11
+            var W2 = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_down.weight"]);//12
+            var W3 = LoadQuantizedTensorArray(configLayerCount, i => tensorEntries[$"blk.{i}.ffn_up.weight"]);//13
+            w.TW1 = w.LoadWeights(W1);
+            w.TW2 = w.LoadWeights(W2);
+            w.TW3 = w.LoadWeights(W3);
 
             LoadRopeWeight(config, w);
             //var freqFactors = RoPE.PrecomputeFreqsCis(config.ContextLength, config.HeadSize, config.RopeTheta);
@@ -206,8 +218,8 @@ public static class ModelLoader
         var FreqCisRealTensorEntry = new GGMLTensorEntry("FreqCisReal", GGMLType.F32, new[] { config.ContextLength, config.NumberOfHeads, config.HeadSize / 2 }, Array.Empty<byte>());
         var FreqCisImagTensorEntry = new GGMLTensorEntry("FreqCisImag", GGMLType.F32, new[] { config.ContextLength, config.NumberOfHeads, config.HeadSize / 2 }, Array.Empty<byte>());
 
-        w.FreqCisReal = new ArrayFloatTensor(realFactors.Cast<float>().ToArray(), FreqCisRealTensorEntry);
-        w.FreqCisImag = new ArrayFloatTensor(imagFactors.Cast<float>().ToArray(), FreqCisImagTensorEntry);
+        //w.FreqCisReal = new ArrayFloatTensor(realFactors.Cast<float>().ToArray(), FreqCisRealTensorEntry);
+        //w.FreqCisImag = new ArrayFloatTensor(imagFactors.Cast<float>().ToArray(), FreqCisImagTensorEntry);
         Console.WriteLine($"FreqCIS shape: [{string.Join(", ", w.FreqCIS.shape)}]");
         Console.WriteLine($"Expected shape: [{config.ContextLength}, {config.NumberOfHeads}, {config.HeadSize / 2}]");
 

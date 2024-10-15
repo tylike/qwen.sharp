@@ -11,15 +11,17 @@ using LLama.Native;
 using System.Numerics;
 using TorchSharp;
 //var t = GGUF.LoadModel(@"D:\model\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf");"D:\movie\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf"
-//var q8 = @"C:\Users\foreach\Downloads\qwen2.5-0.5b-instruct-q8_0.gguf";
+var q8 = @"C:\Users\foreach\Downloads\qwen2.5-0.5b-instruct-q8_0.gguf";
 Console.WriteLine($"vector<int>.count:{Vector<short>.Count}");
-var q8 = @"D:\model\qwen2.5-0.5b-instruct-q8_0.gguf";
+//var q8 = @"D:\model\qwen2.5-0.5b-instruct-q8_0.gguf";
 
 if (torch.cuda.is_available())
 {
     //torch.cuda.set_device(0);  // 使用第一个 CUDA 设备
     torch.set_default_device(torch.CUDA);
 }
+// 在你的程序开始时，设置默认数据类型为 float16
+//torch.set_default_dtype(ModelLoader.DType);
 
 #region 量化测试
 //var ctx = new ggml_context();
@@ -46,6 +48,8 @@ CheckInstructions();
 //TensorOperationCache<float>.KeySizes = 10;
 //TensorOperationCache<double>.KeySizes = 20;
 
+//GPUProgram.MainX();
+//return;
 FloatTensor.DebugForParallel = true;
 
 Llama3.Main(new[] { "-m", q8 });
@@ -53,17 +57,6 @@ Llama3.Main(new[] { "-m", q8 });
 //FloatTensor.SaveMonitorInfoToCsv(@"d:\matmul_monitor_info.csv");
 
 Console.WriteLine("完成!");
-var x = 0;
-for (int i = 0; i < 1000000000; i++)
-{
-    x = calc(x);
-}
-
-[MethodImpl(MethodImplOptions.AggressiveInlining)]
-int calc(int i)
-{
-    return i / 2;
-}
 static void CheckAndPrint(string instructionSet, bool isSupported)
 {
     Console.WriteLine($"{instructionSet}: {(isSupported ? "是" : "否")}");

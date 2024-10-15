@@ -108,11 +108,6 @@ public class Llama3
             //Model.Forward(model, state, token, position);
             TransformerForward.Forward(model, state, token, position);
 
-            if (promptIndex == 0)
-            {
-                Debug.Assert(state.Logits.Values[0] != 4.0967555f);
-            }
-
             if (promptIndex < promptTokens.Count)
             {
                 // Force-pick token from prompt
@@ -125,7 +120,7 @@ public class Llama3
             }
             else
             {
-                nextToken = sampler.SampleToken(state.Logits);
+                nextToken = (int)state.Logits.argmax().item<long>(); //sampler.SampleToken(state.Logits);
                 if (echo)
                 {
                     allResult.Add(nextToken);

@@ -18,6 +18,7 @@ public abstract partial class FloatTensor
         {
             using (torch.no_grad())
             {
+
                 // 假设 state.HB.Values.tensor 是一个 TorchSharp 的 Tensor
 
                 // 计算 exp(-x)
@@ -312,17 +313,17 @@ public abstract partial class FloatTensor
             MapInPlace(thisOffset, size, unused => value);
         }
     }
-    public void CopyTo(int thisOffset, FloatTensor that, int thatOffset, int size)
+    public void CopyTo(int thisOffset, Tensor that, int thatOffset, int size)
     {
         if (gpu)
         {
             var sourceRegion = this.Values.tensor.narrow(0, thisOffset, size);
-            var targetRegion = that.Values.tensor.narrow(0, thatOffset, size);
+            var targetRegion = that.narrow(0, thatOffset, size);
             targetRegion.copy_(sourceRegion);
         }
         else
         {
-            that.MapWithIndexInPlace(thatOffset, size, (value, index) => this.Values[index - thatOffset + thisOffset]);
+            //that.MapWithIndexInPlace(thatOffset, size, (value, index) => this.Values[index - thatOffset + thisOffset]);
         }
     }
 

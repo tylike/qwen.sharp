@@ -60,7 +60,7 @@ public class FloatArray
         //仅在初始化时使用
         //this.values = values;
         this.Size = values.Length;
-        tensor = torch.tensor(values);
+        //tensor = torch.tensor(values);
     }
 
     // Indexer
