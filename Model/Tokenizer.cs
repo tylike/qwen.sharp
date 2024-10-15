@@ -7,23 +7,13 @@ using System.Text;
 using System.Text.RegularExpressions;
 using LLama;
 using LLama.Common;
+using LLama.Native;
 
 public class Tokenizer
 {
     LLamaWeights encoder;
 
     #region 构造
-    private readonly Regex compiledPattern;
-    private readonly Vocabulary vocabulary;
-    private readonly Dictionary<(int, int), int> merges;
-    private readonly Dictionary<string, int> specialTokens;
-    private readonly int[] tokenTypes;
-
-    /// <summary>
-    /// 获取特殊令牌字典。
-    /// </summary>
-    public Dictionary<string, int> SpecialTokens => specialTokens;
-
     /// <summary>
     /// 检查给定的令牌索引是否为特殊令牌。
     /// </summary>
@@ -36,7 +26,7 @@ public class Tokenizer
     /// </summary>
     /// <param name="tokenIndex">要获取类型的令牌索引。</param>
     /// <returns>令牌的类型。</returns>
-    public int GetTokenType(int tokenIndex) => tokenTypes[tokenIndex];
+    public LLamaTokenAttr GetTokenType(int tokenIndex) => encoder.Tokens.GetAttributes(tokenIndex);
 
     string modelFilePath;
     /// <summary>
@@ -47,32 +37,18 @@ public class Tokenizer
     /// <param name="regexPattern">用于分割文本的正则表达式模式。</param>
     /// <param name="specialTokens">特殊令牌字典。</param>
     /// <param name="tokenTypes">令牌类型数组。</param>    
-    public Tokenizer(
-        Vocabulary vocabulary,
-        List<(int, int)> merges, string regexPattern, Dictionary<string, int> specialTokens, int[] tokenTypes,
-        string modelFilePath
-        )
+    public Tokenizer(string modelFilePath)
     {
+
         this.modelFilePath = modelFilePath;
         var param = new ModelParams(modelFilePath) { VocabOnly = true };
         this.encoder = LLamaWeights.LoadFromFile(param);
         this.decoder = new StreamingTokenDecoder(Encoding.UTF8, encoder);
-        this.vocabulary = vocabulary;
-        this.compiledPattern = regexPattern != null ? new Regex(regexPattern) : null;
-        this.specialTokens = new Dictionary<string, int>(specialTokens);
-        this.merges = new Dictionary<(int, int), int>();
-        this.tokenTypes = tokenTypes;
-        foreach (var pair in merges)
-        {
-            int firstIndex = pair.Item1;
-            int secondIndex = pair.Item2;
-            int mergeIndex = vocabulary.GetIndex(vocabulary.Get(firstIndex) + vocabulary.Get(secondIndex)).Value;
-            this.merges[pair] = mergeIndex;
-        }
+
     }
 
     #endregion
-
+    public int VocabCount => encoder.VocabCount;
     StreamingTokenDecoder decoder;
     #region decode
     /// <summary>
@@ -93,7 +69,6 @@ public class Tokenizer
     }
 
     #endregion
-
 
     public int[] Encode(string text, bool encodeSpecialTokens)
     {

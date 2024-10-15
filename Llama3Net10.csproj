@@ -12,7 +12,16 @@
 
 	<ItemGroup>
 		<Compile Remove="Model\GPU.cs" />
+		<Compile Remove="Model\TCache.cs" />
+		<Compile Remove="Model\Tokenizer.bak.cs" />
+		<Compile Remove="Model\Vocabulary.cs" />
+		<Compile Remove="Tensor\ArrayFloatTensor.cs" />
+		<Compile Remove="Tensor\FloatArray.cs" />
+		<Compile Remove="Tensor\FloatBuffer.cs" />
+		<Compile Remove="Tensor\FloatTensorExtensions.cs" />
 		<Compile Remove="Tensor\GpuDotProduct.cs" />
+		<Compile Remove="Tensor\Logger.cs" />
+		<Compile Remove="Tensor\MatmulMonitorInfo.cs" />
 		<Compile Remove="Tensor\TensorExtensions.cs" />
 		<Compile Remove="WeightComparator.cs" />
 	</ItemGroup>

@@ -1,4 +1,6 @@
-﻿public delegate int SamplerDelegate(FloatTensor logits);
+﻿using TorchSharp;
+
+public delegate int SamplerDelegate(torch.Tensor logits);
 public class LambdaSampler : ISampler
 {
     private readonly SamplerDelegate _samplerFunc;
@@ -8,7 +10,7 @@ public class LambdaSampler : ISampler
         _samplerFunc = samplerFunc;
     }
 
-    public int SampleToken(FloatTensor logits)
+    public int SampleToken(torch.Tensor logits)
     {
         return _samplerFunc(logits);
     }

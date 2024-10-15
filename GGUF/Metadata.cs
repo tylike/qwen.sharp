@@ -1,30 +1,5 @@
 ﻿public class Metadata : Dictionary<string, object>
 {
-    //Metadata
-    //general.architecture llama
-    //general.file_type Q4_0
-    //llama.attention.head_count 32
-    //llama.attention.head_count_kv 8
-    //llama.attention.layer_norm_rms_epsilon 1e-05
-    //llama.block_count 32
-    //llama.context_length 131072
-    //llama.embedding_length 4096
-    //llama.feed_forward_length 14336
-    //llama.rope.dimension_count 128
-    //llama.rope.freq_base 500000
-    //llama.vocab_size 128256
-    //tokenizer.ggml.bos_token_id 128000
-    //tokenizer.ggml.eos_token_id 128009
-    //tokenizer.ggml.merges [Ġ Ġ Ġ ĠĠĠ ĠĠ ĠĠ ĠĠĠ Ġ i n...]
-    //tokenizer.ggml.model gpt2
-    //tokenizer.ggml.pre llama-bpe
-    //tokenizer.ggml.token_type [1 1 1 1 1...]
-    //tokenizer.ggml.tokens [!" # $ % ...]
-    //Tensors
-    //Name token_embd.weight
-    //Type Q4_0
-    //Shape [4096 128256]
-
     //qwen2.attention.head_count 28
     public int AttentionHeadCount => TryGetValue<int>(["qwen2.attention.head_count", "llama.attention.head_count"]);
     //qwen2.attention.head_count_kv 4

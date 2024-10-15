@@ -1,0 +1,17 @@
+﻿//public void ApplySigmoid()
+//{
+//    using (torch.no_grad())
+//    {
+//        // 假设 state.HB.Values.tensor 是一个 TorchSharp 的 Tensor
+//        // 计算 exp(-x)
+//        var expNegated = (-Values.tensor).exp();
+//        // 计算 1.0 + exp(-x)
+//        var denominator = 1.0f + expNegated;
+//        // 计算 x / (1.0 + exp(-x))
+//        var result = Values.tensor / denominator;
+//        // 将结果赋值回原始 tensor
+//        Values.tensor.copy_(result);
+//        //这样也行
+//        //Values.tensor.mul_(Values.tensor.sigmoid());
+//    }
+//}

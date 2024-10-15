@@ -1,7 +1,9 @@
-﻿public class ArgmaxSampler : ISampler
+﻿using static TorchSharp.torch;
+
+public class ArgmaxSampler : ISampler
 {
-    public int SampleToken(FloatTensor logits)
+    public int SampleToken(Tensor logits)
     {
-        return logits.Argmax();
+        return (int)logits.argmax().item<long>();
     }
 }

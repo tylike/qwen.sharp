@@ -36,7 +36,7 @@ public static class TransformerForward
         indices = indices.view(-1);//, device: state.TKeyCache.device));
 
         // 将 token 嵌入复制到 x
-        state.TX.copy_(weights.TokenEmbeddingTable[token]);
+        state.X.copy_(weights.TokenEmbeddingTable[token]);
         //var sourceRegion = this.Values.tensor.narrow(0, thisOffset, size);
         //var targetRegion = that.narrow(0, thatOffset, size);
         //targetRegion.copy_(sourceRegion);
@@ -45,11 +45,11 @@ public static class TransformerForward
 
         // 最后的 rmsnorm
         //state.X.RMSNormInPlace(state.X, weights.RmsFinalWeight, dim, config.RmsNormEps);
-        state.TX =
-                 torch.nn.functional.layer_norm(state.TX, new long[] { dim }, weight: weights.RmsFinalWeight, bias: null, eps: config.RmsNormEps);
+        state.X =
+                 torch.nn.functional.layer_norm(state.X, new long[] { dim }, weight: weights.RmsFinalWeight, bias: null, eps: config.RmsNormEps);
 
         // 分类为 logits
-        state.Logits = weights.TWcls.matmul(state.TX);
+        state.Logits = weights.Wcls.matmul(state.X);
 
         return state.Logits;
     }
@@ -61,8 +61,8 @@ public static class TransformerForward
         for (int layerIndex = 0; layerIndex < config.NumberOfLayers; layerIndex++)
         {
             // 注意力 rmsnorm
-            state.TXB =
-                 torch.nn.functional.layer_norm(state.TX, new long[] { dim }, weight: weights.RmsAttWeight[layerIndex], bias: null, eps: config.RmsNormEps);
+            state.XB =
+                 torch.nn.functional.layer_norm(state.X, new long[] { dim }, weight: weights.RmsAttWeight[layerIndex], bias: null, eps: config.RmsNormEps);
             //RMSNormInPlace(state.X, weights.RmsAttWeight[layerIndex], dim, config.RmsNormEps);
 
             // 计算注意力
@@ -70,27 +70,27 @@ public static class TransformerForward
             ComputeAttention(state, position, config, weights, dim, headSize, kvDim, kvMul, sqrtHeadSize, layerIndex);
 
             // 残差连接回 x
-            state.TX.add_(state.TXB2);
+            state.X.add_(state.XB2);
 
             // ffn rmsnorm
             //state.XB.RMSNormInPlace(state.X, weights.RmsFfnWeight[layerIndex], dim, config.RmsNormEps);
-            state.TXB =
-                 torch.nn.functional.layer_norm(state.TX, new long[] { dim }, weight: weights.RmsFfnWeight[layerIndex], bias: null, eps: config.RmsNormEps);
+            state.XB =
+                 torch.nn.functional.layer_norm(state.X, new long[] { dim }, weight: weights.RmsFfnWeight[layerIndex], bias: null, eps: config.RmsNormEps);
 
             // FFN 计算
-            state.THB = weights.TW1[layerIndex].matmul(state.TXB);
-            state.HB2 = weights.TW3[layerIndex].matmul(state.TXB);
+            state.HB = weights.W1[layerIndex].matmul(state.XB);
+            state.HB2 = weights.W3[layerIndex].matmul(state.XB);
 
             // SwiGLU 非线性
-            var t = state.THB;
-            state.THB = t / (1.0f + (-t).exp());//.ApplySigmoid();
-            state.THB = state.THB.multiply(state.HB2);
+            var t = state.HB;
+            state.HB = t / (1.0f + (-t).exp());//.ApplySigmoid();
+            state.HB = state.HB.multiply(state.HB2);
 
             // 最后的矩阵乘法以获得 ffn 的输出
-            state.TXB = weights.TW2[layerIndex].matmul(state.THB);
+            state.XB = weights.W2[layerIndex].matmul(state.HB);
 
             // 残差连接
-            state.TX.add_(state.TXB);
+            state.X.add_(state.XB);
         }
     }
     private static void ComputeRope(State state, int position, Configuration config, Weights weights)
@@ -102,8 +102,8 @@ public static class TransformerForward
         // 获取 FreqCIS
         var freqCis = weights.FreqCIS[position];  // shape: [14, 32]
 
-        var q = state.TQ;
-        var k = state.TK;
+        var q = state.Q;
+        var k = state.K;
 
         // 确保 q 和 k 的形状正确
         if (q.shape[0] != numHeads * headSize || k.shape[0] != numKVHeads * headSize)
@@ -147,8 +147,8 @@ public static class TransformerForward
         combined.narrow(1, halfSize, halfSize).copy_(imag_rotated);
 
         // 分离并重塑回原始形状
-        state.TQ = combined.narrow(0, 0, numHeads).view(-1);
-        state.TK = combined.narrow(0, numHeads, numKVHeads).view(-1);
+        state.Q = combined.narrow(0, 0, numHeads).view(-1);
+        state.K = combined.narrow(0, numHeads, numKVHeads).view(-1);
     }
     private static void ComputeAttention(State state, int position, Configuration config, Weights weights, int dim, int headSize, int kvDim, int kvMul, float sqrtHeadSize, int layerIndex)
     {
@@ -158,22 +158,22 @@ public static class TransformerForward
         //layers:24
 
         //[896] =  matmul([896X896] , [896]).add([896])
-        state.TQ = weights.TQBias[layerIndex].addmv(weights.TWQ[layerIndex], state.TXB);
-        state.TK = weights.TKBias[layerIndex].addmv(weights.TWK[layerIndex], state.TXB);
-        state.TV = weights.TVBias[layerIndex].addmv(weights.TWV[layerIndex], state.TXB);
+        state.Q = weights.QBias[layerIndex].addmv(weights.WQ[layerIndex], state.XB);
+        state.K = weights.KBias[layerIndex].addmv(weights.WK[layerIndex], state.XB);
+        state.V = weights.VBias[layerIndex].addmv(weights.WV[layerIndex], state.XB);
 
         ComputeRope(state, position, config, weights);
-        state.TKeyCache[layerIndex, position] = (state.TK);
-        state.TValueCache[layerIndex, position] = (state.TV);
+        state.KeyCache[layerIndex, position] = (state.K);
+        state.ValueCache[layerIndex, position] = (state.V);
 
         int seqLen = position + 1;
-        using var Q = state.TQ.view(config.NumberOfHeads, headSize, 1);
+        using var Q = state.Q.view(config.NumberOfHeads, headSize, 1);
 
-        using var K = state.TKeyCache[layerIndex].narrow(0, 0, seqLen)
+        using var K = state.KeyCache[layerIndex].narrow(0, 0, seqLen)
             .index_select(1, indices)
             .view(seqLen, config.NumberOfHeads, headSize);
 
-        using var V = state.TValueCache[layerIndex].narrow(0, 0, seqLen)
+        using var V = state.ValueCache[layerIndex].narrow(0, 0, seqLen)
             .index_select(1, indices)
             .view(seqLen, config.NumberOfHeads, headSize);
 
@@ -182,8 +182,8 @@ public static class TransformerForward
 
         var output = torch.bmm(attentionWeights.unsqueeze(-1).transpose(1, 2), V.transpose(0, 1)).squeeze(1).view(-1);
 
-        state.TXB = (output);
-        state.TXB2 = matmul(weights.TWO[layerIndex], state.TXB);
+        state.XB = (output);
+        state.XB2 = matmul(weights.WO[layerIndex], state.XB);
     }
 }
 

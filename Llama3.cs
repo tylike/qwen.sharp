@@ -28,7 +28,7 @@ public class Llama3
             //var weights = LLama.LLamaWeights.LoadFromFile(mp);
             //var ctx = weights.CreateContext(mp);
 
-            Model model = ModelLoader.LoadModel(options.ModelPath, options.MaxTokens);
+            Model model = Model.LoadModel(options.ModelPath, options.MaxTokens);
 
             //WeightComparator.CompareWeights(model.ModelWeights, "d:\\csharp-qwen2.txt");
             ISampler sampler = SelectSampler(model.Configuration.VocabularySize, options.Temperature, options.TopP, options.Seed);
@@ -47,10 +47,6 @@ public class Llama3
         {
             Console.WriteLine($"An IO error occurred: {e.Message}");
         }
-        //catch (Exception e)
-        //{
-        //    Console.WriteLine($"An error occurred: {e.Message}");
-        //}
     }
 
     public static ISampler SelectSampler(int vocabularySize, float temperature, float topp, long rngSeed)
@@ -79,9 +75,9 @@ public class Llama3
             return new LambdaSampler(logits =>
             {
                 // Apply the temperature to the logits
-                logits.DivideInPlace(0, logits.Size, temperature);
+                logits.div_(temperature);
                 // Apply softmax to the logits to get the probabilities for next token
-                logits.SoftmaxInPlace(0, logits.Size);
+                logits.softmax( logits.numel()); //这里可能是不对的
                 return innerSampler.SampleToken(logits);
             });
         }
@@ -157,15 +153,29 @@ public class Llama3
         }
         var chatSession = new ChatSession(model.Tokenizer);
         chatSession.SystemPrompt.Content = options.SystemPrompt;
-        chatSession.Chat(options.Prompt, t => { });
+        chatSession.Chat(options.Prompt, t => 
+        {
+
+            //int tokenType = model.Tokenizer.GetTokenType(t);
+            //if (tokenType == 1 || tokenType == 6)
+            //{
+            //    Console.Write(model.Tokenizer.Decode(new List<int> { t }));
+            //}
+
+
+        });
 
         var stopTokens = chatFormat.GetStopTokens();
         var responseTokens = GenerateTokens(model, state, 0, chatSession.Tokens, stopTokens, options.MaxTokens, sampler, options.Echo, token =>
         {
             if (options.Stream && !model.Tokenizer.IsSpecialToken(token))
-            {
-
-                Console.Write(model.Tokenizer.Decode(new List<int> { token }));
+            {                
+                var tokenType = model.Tokenizer.GetTokenType(token);
+                //if (tokenType == LLama.Native.LLamaTokenAttr.Normal || tokenType == LLama.Native.LLamaTokenAttr. )
+                {
+                    Console.Write(model.Tokenizer.Decode(new List<int> { token }));
+                }
+                //Console.Write(model.Tokenizer.Decode(new List<int> { token }));
             }
         });
 
@@ -214,8 +224,8 @@ public class Llama3
             {
                 if (options.Stream)
                 {
-                    int tokenType = model.Tokenizer.GetTokenType(token);
-                    if (tokenType == 1 || tokenType == 6)
+                    //int tokenType = model.Tokenizer.GetTokenType(token);
+                    //if (tokenType == 1 || tokenType == 6)
                     {
                         Console.Write(model.Tokenizer.Decode(new List<int> { token }));
                     }

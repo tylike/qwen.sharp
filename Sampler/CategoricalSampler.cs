@@ -7,21 +7,22 @@
         _random = random;
     }
 
-    public int SampleToken(FloatTensor logits)
+    public int SampleToken(TorchSharp.torch.Tensor logits)
     {
+        throw new NotImplementedException();
         // Categorical sampling from a probability distribution
-        float totalProb = logits.Sum(0, logits.Size);
-        float threshold = (float)_random.NextDouble() * totalProb;
+        //float totalProb = logits.sum(logits.numel());
+        //float threshold = (float)_random.NextDouble() * totalProb;
 
-        float cumulativeSum = 0;
-        for (int i = 0; i < logits.Size; i++)
-        {
-            cumulativeSum += logits.Values[i];
-            if (cumulativeSum > threshold)
-            {
-                return i;
-            }
-        }
-        return logits.Size - 1;
+        //float cumulativeSum = 0;
+        //for (int i = 0; i < logits.Size; i++)
+        //{
+        //    cumulativeSum += logits.Values[i];
+        //    if (cumulativeSum > threshold)
+        //    {
+        //        return i;
+        //    }
+        //}
+        //return logits.Size - 1;
     }
 }

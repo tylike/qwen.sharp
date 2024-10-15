@@ -3,10 +3,7 @@
 public class FloatBuffer
 {
     private float[] _data;
-    public float Get(int index)
-    {
-        return _data[index];
-    }
+    public float Get(int index) => _data[index];
 
     public FloatBuffer(int size)
     {
@@ -18,10 +15,7 @@ public class FloatBuffer
         return new FloatBuffer(size);
     }
 
-    public void Set(int index, float value)
-    {
-        _data[index] = value;
-    }
+    public void Set(int index, float value) => _data[index] = value;
 
     public static FloatBuffer FromArray(float[] array)
     {

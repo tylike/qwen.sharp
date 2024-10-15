@@ -17,10 +17,10 @@ public class ChatFormat
     public ChatFormat(Tokenizer tokenizer)
     {
         this.tokenizer = tokenizer;
-        var specialTokens = this.tokenizer.SpecialTokens;
-        this.imStart = specialTokens["<|im_start|>"];
-        this.imEnd = specialTokens["<|im_end|>"];
-        this.endOfText = specialTokens["<|endoftext|>"];
+        //var specialTokens = this.tokenizer.SpecialTokens;
+        this.imStart = tokenizer.Encode("<|im_start|>", true).First();// specialTokens["<|im_start|>"];
+        this.imEnd = tokenizer.Encode("<|im_end|>", true).First(); //specialTokens["<|im_end|>"];
+        this.endOfText = tokenizer.Encode("<|endoftext|>", true).First(); //specialTokens["<|endoftext|>"];
     }
 
     public Tokenizer GetTokenizer()

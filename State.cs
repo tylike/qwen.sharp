@@ -1,59 +1,69 @@
 ﻿using TorchSharp;
 using static TorchSharp.torch;
+
 public class Info
 {
     public const int KVDim = 128;
     public const int Dim = 896;
 }
+
 public class State
 {
-    //public FloatTensor X;
-    public torch.Tensor TX;
     /// <summary>
-    /// config.dim:896
+    /// Shape: [config.Dim]
     /// </summary>
-    //public FloatTensor XB;
-    public torch.Tensor TXB;
-    public torch.Tensor TXB2;
-    public torch.Tensor THB;
-    public torch.Tensor HB2;
+    public Tensor X;
+
     /// <summary>
-    /// 896
+    /// Shape: [config.Dim]
     /// </summary>
-    public Tensor TQ;
-    //public FloatTensor Q;
+    public Tensor XB;
+
     /// <summary>
-    /// 128
+    /// Shape: [config.Dim]
     /// </summary>
-    public Tensor TK;
-    //public FloatTensor K;
+    public Tensor XB2;
 
-    ///// <summary>
-    ///// 128
-    ///// </summary>
-    public torch.Tensor TV;
+    /// <summary>
+    /// Shape: [config.HiddenDim]
+    /// </summary>
+    public Tensor HB;
 
+    /// <summary>
+    /// Shape: [config.HiddenDim]
+    /// </summary>
+    public Tensor HB2;
 
+    /// <summary>
+    /// Shape: [config.Dim]
+    /// </summary>
+    public Tensor Q;
 
-    //public FloatTensor Attention;
+    /// <summary>
+    /// Shape: [KVDim]
+    /// </summary>
+    public Tensor K;
+
+    /// <summary>
+    /// Shape: [KVDim]
+    /// </summary>
+    public Tensor V;
+
+    /// <summary>
+    /// Shape: [config.VocabularySize]
+    /// </summary>
     public Tensor Logits;
-    ///// <summary>
-    ///// 1维表示的(config.NumberOfLayers:24, config.ContextLength:8192, kvDim:128)
-    ///// </summary>
-    //public FloatTensor[] KeyCache;
-    ///// <summary>
-    ///// 1维表示的(config.NumberOfLayers:24, config.ContextLength:8192, kvDim:128)
-    ///// </summary>
-    //public FloatTensor[] ValueCache;
 
     /// <summary>
-    /// (config.NumberOfLayers:24, config.ContextLength:8192, kvDim:128)
+    /// Shape: [config.NumberOfLayers, config.ContextLength, KVDim]
     /// </summary>
-    public Tensor TKeyCache;
+    public Tensor KeyCache;
+
     /// <summary>
-    /// (config.NumberOfLayers:24, config.ContextLength:8192, kvDim:128)
+    /// Shape: [config.NumberOfLayers, config.ContextLength, KVDim]
     /// </summary>
-    public Tensor TValueCache;
+    public Tensor ValueCache;
+
     Configuration config;
     public int LatestToken;
     public int KVDim => (config.Dim * config.NumberOfKeyValueHeads) / config.NumberOfHeads;
@@ -63,36 +73,16 @@ public class State
         this.config = config;
         int kvDim = KVDim;
 
-        //X = ArrayFloatTensor.Allocate(config.Dim, "State.X");
-        //XB = ArrayFloatTensor.Allocate(config.Dim, "State.XB");
-        TX = torch.zeros(config.Dim, dtype: ModelLoader.DType);
-        TXB = torch.zeros(config.Dim, dtype: ModelLoader.DType);
-
-        TXB2 = torch.zeros(config.Dim, dtype: ModelLoader.DType);// ArrayFloatTensor.Allocate(config.Dim, "State.XB2");
-        THB = torch.zeros(config.Dim, dtype: ModelLoader.DType); //ArrayFloatTensor.Allocate(config.HiddenDim, "State.HB");
-        HB2 = torch.zeros(config.HiddenDim, dtype: ModelLoader.DType);// ArrayFloatTensor.Allocate(config.HiddenDim, "State.HB2");
-        //Q = ArrayFloatTensor.Allocate(config.Dim, "State.Q");
-        //K = ArrayFloatTensor.Allocate(kvDim, "State.K");
-        //V = ArrayFloatTensor.Allocate(kvDim, "State.V");
-        TQ = torch.zeros(config.Dim, dtype: ModelLoader.DType);
-        TK = torch.zeros(kvDim, dtype: ModelLoader.DType);
-        TV = torch.zeros(kvDim, dtype: ModelLoader.DType);
-
-        //Attention = ArrayFloatTensor.Allocate([config.NumberOfHeads, config.ContextLength], "Attention");
-        Logits = zeros(config.VocabularySize, dtype: ModelLoader.DType); //ArrayFloatTensor.Allocate(config.VocabularySize, "State.Logits");
-
-        TKeyCache = torch.zeros(config.NumberOfLayers, config.ContextLength, kvDim, dtype: ModelLoader.DType);
-        TValueCache = torch.zeros(config.NumberOfLayers, config.ContextLength, kvDim, dtype: ModelLoader.DType);
-
-        // Initialize keyCache
-        //this.KeyCache = Enumerable.Range(0, config.NumberOfLayers)
-        //    .Select(_ => ArrayFloatTensor.Allocate([config.ContextLength, kvDim], "KeyCache"))
-        //    .ToArray();
-
-        // Initialize valueCache
-        //this.ValueCache = Enumerable.Range(0, config.NumberOfLayers)
-        //    .Select(_ => ArrayFloatTensor.Allocate([config.ContextLength, kvDim], "ValueCache"))
-        //    .ToArray();
-
+        X = zeros(config.Dim, dtype: Model.DType);
+        XB = zeros(config.Dim, dtype: Model.DType);
+        XB2 = zeros(config.Dim, dtype: Model.DType);
+        HB = zeros(config.HiddenDim, dtype: Model.DType);
+        HB2 = zeros(config.HiddenDim, dtype: Model.DType);
+        Q = zeros(config.Dim, dtype: Model.DType);
+        K = zeros(kvDim, dtype: Model.DType);
+        V = zeros(kvDim, dtype: Model.DType);
+        Logits = zeros(config.VocabularySize, dtype: Model.DType);
+        KeyCache = zeros(config.NumberOfLayers, config.ContextLength, kvDim, dtype: Model.DType);
+        ValueCache = zeros(config.NumberOfLayers, config.ContextLength, kvDim, dtype: Model.DType);
     }
 }
