@@ -1,24 +1,47 @@
-﻿using System.Drawing;
+﻿using System.Diagnostics;
+using System.Drawing;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using TorchSharp;
 using static TorchSharp.torch;
 using static TorchSharp.torch.jit;
 using static TorchSharp.torch.nn;
+public static class AttentionVisualizer
+{
+    public static void PrintAttentionScores(this torch.Tensor attentionScores)
+    {
+        var headCount = attentionScores.shape[0];
+        var positionCount = attentionScores.shape[1]-1;
+
+        Debug.WriteLine("当前token对之前token的注意力分数：");
+
+        //foreach (var t in Llama3.Tokens)
+        //{
+        //    Console.Write($"{t} ");
+        //}
+
+        Debug.WriteLine("头\\位置\t" + string.Join("\t", Enumerable.Range(0, (int)positionCount).Select(i => $"位置{i}")));
+
+        for (int head = 0; head < headCount; head++)
+        {
+            string row = $"头{head}\t";
+            for (int pos = 0; pos < positionCount; pos++)
+            {
+                float score = attentionScores[head, pos].item<float>();
+                row += $"{Llama3.Tokens[pos]}={score:F4}\t";
+            }
+            Debug.WriteLine(row);
+        }
+    }
+}
 
 public static class TransformerForward
 {        // 合并 kIndices 和 vIndices
     static Tensor indices;
+
     public static Tensor Forward(Model model, State state, int token, int position)
     {
-        using (torch.no_grad())
-        {
-            return ForwardCore(model, state, token, position);
-        }
-    }
-    public static Tensor ForwardCore(Model model, State state, int token, int position)
-    {
-        // 一些便利变量
+        using var grad = no_grad();
         var config = model.Configuration;
         var weights = model.ModelWeights;
         int dim = config.Dim;
@@ -26,32 +49,25 @@ public static class TransformerForward
         int kvDim = (config.Dim * config.NumberOfKeyValueHeads) / config.NumberOfHeads;
         int kvMul = config.NumberOfHeads / config.NumberOfKeyValueHeads; // 多查询中 kv 共享的整数乘数
         float sqrtHeadSize = (float)Math.Sqrt(headSize);
-
-        indices =
-        torch.arange(0, config.NumberOfHeads) //, device: state.TKeyCache.device)
-        .div(kvMul, rounding_mode: RoundingMode.floor)
-        .mul(headSize)
-        .unsqueeze(-1)
-        .expand(-1, headSize)
-        .add(torch.arange(0, headSize));
-        indices = indices.view(-1);//, device: state.TKeyCache.device));
+        if (Equals(indices, null))
+        {
+            indices =
+            arange(0, config.NumberOfHeads) //, device: state.TKeyCache.device)
+            .div(kvMul, rounding_mode: RoundingMode.floor)
+            .mul(headSize)
+            .unsqueeze(-1)
+            .expand(-1, headSize)
+            .add(arange(0, headSize));
+            indices = indices.view(-1);//, device: state.TKeyCache.device));
+        }
 
         // 将 token 嵌入复制到 x
         state.X.copy_(weights.TokenEmbeddingTable[token]);
-        //var sourceRegion = this.Values.tensor.narrow(0, thisOffset, size);
-        //var targetRegion = that.narrow(0, thatOffset, size);
-        //targetRegion.copy_(sourceRegion);
-
         ForwardLayers(state, position, config, weights, dim, headSize, kvDim, kvMul, sqrtHeadSize);
-
         // 最后的 rmsnorm
-        //state.X.RMSNormInPlace(state.X, weights.RmsFinalWeight, dim, config.RmsNormEps);
-        state.X =
-                 torch.nn.functional.layer_norm(state.X, new long[] { dim }, weight: weights.RmsFinalWeight, bias: null, eps: config.RmsNormEps);
-
+        state.X = functional.layer_norm(state.X, [dim], weight: weights.RmsFinalWeight, bias: null, eps: config.RmsNormEps);
         // 分类为 logits
         state.Logits = weights.Wcls.matmul(state.X);
-
         return state.Logits;
     }
 
@@ -62,20 +78,21 @@ public static class TransformerForward
         for (int layerIndex = 0; layerIndex < config.NumberOfLayers; layerIndex++)
         {
             // 注意力 rmsnorm
-            state.XB =
-                 torch.nn.functional.layer_norm(state.X, new long[] { dim }, weight: weights.RmsAttWeight[layerIndex], bias: null, eps: config.RmsNormEps);
+            state.XB = functional.layer_norm(state.X, [dim], weight: weights.RmsAttWeight[layerIndex], bias: null, eps: config.RmsNormEps);
             //RMSNormInPlace(state.X, weights.RmsAttWeight[layerIndex], dim, config.RmsNormEps);
 
             // 计算注意力            
             state.XB = ComputeAttention(state, position, config, weights, dim, headSize, kvDim, kvMul, sqrtHeadSize, layerIndex);
+
+            //state.Attention.copy_(state.XB);
+
             state.XB2 = matmul(weights.WO[layerIndex], state.XB);
             // 残差连接回 x
             state.X.add_(state.XB2);
 
             // ffn rmsnorm
             //state.XB.RMSNormInPlace(state.X, weights.RmsFfnWeight[layerIndex], dim, config.RmsNormEps);
-            state.XB =
-                 torch.nn.functional.layer_norm(state.X, new long[] { dim }, weight: weights.RmsFfnWeight[layerIndex], bias: null, eps: config.RmsNormEps);
+            state.XB = functional.layer_norm(state.X, [dim], weight: weights.RmsFfnWeight[layerIndex], bias: null, eps: config.RmsNormEps);
 
             // FFN 计算
             state.HB = weights.W1[layerIndex].matmul(state.XB);
@@ -92,6 +109,7 @@ public static class TransformerForward
             // 残差连接
             state.X.add_(state.XB);
         }
+        var att = state.Attention;
     }
     private static void ComputeRope(State state, int position, Configuration config, Weights weights)
     {
@@ -114,7 +132,7 @@ public static class TransformerForward
         // 重塑 q 和 k，并合并为一个张量
         var qReshaped = q.view(numHeads, headSize);
         var kReshaped = k.view(numKVHeads, headSize);
-        var combined = torch.cat(new[] { qReshaped, kReshaped }, 0);  // shape: [(numHeads + numKVHeads), headSize]
+        var combined = cat(new[] { qReshaped, kReshaped }, 0);  // shape: [(numHeads + numKVHeads), headSize]
 
         // 准备 FreqCIS
         var freqCisReal = freqCis.real;
@@ -184,10 +202,45 @@ def batch_addmv_qkv(xb: Tensor, wq: Tensor, wk: Tensor, wv: Tensor,
             .index_select(1, indices)
             .view(seqLen, config.NumberOfHeads, headSize);
 
-        using var scores = torch.bmm(K.transpose(0, 1), Q).squeeze(-1).div(sqrtHeadSize);
-        using var attentionWeights = torch.softmax(scores, dim: 1);
-        return torch.bmm(attentionWeights.unsqueeze(-1).transpose(1, 2), V.transpose(0, 1)).squeeze(1).view(-1);
+        using var scores = bmm(K.transpose(0, 1), Q).squeeze(-1).div(sqrtHeadSize);
+        using var attentionWeights = softmax(scores, dim: 1);
+        state.Attention = GetCurrentTokenAttentionScores(attentionWeights, V);
+        //tempAttention.narrow(1, 0, seqLen).copy_(attentionWeights);
+
+        return bmm(attentionWeights.unsqueeze(-1).transpose(1, 2), V.transpose(0, 1)).squeeze(1).view(-1);
     }
+
+    public static Tensor GetCurrentTokenAttentionScores(Tensor attentionWeights, Tensor V)
+    {
+        var headCount = attentionWeights.size(0);
+        var currentPosition = attentionWeights.size(1) - 1; // 当前位置是最后一个
+        var headSize = V.size(2);
+
+        // 创建一个新的张量来存储结果
+        var result = torch.zeros(new long[] { headCount, currentPosition + 1 });
+
+        // 对每个头进行处理
+        for (int head = 0; head < headCount; head++)
+        {
+            for (int pos = 0; pos <= currentPosition; pos++)
+            {
+                // 获取当前头对应位置的注意力权重
+                var headWeight = attentionWeights[head, pos];
+
+                // 获取当前头对应位置的 V 值
+                var headV = V[pos, head];
+
+                // 计算加权的 V 值
+                var weightedV = headV * headWeight;
+
+                // 使用 L2 范数作为分数
+                result[head, pos] = weightedV.norm();
+            }
+        }
+
+        return result;
+    }
+
 
     public static void CompileMethod()
     {

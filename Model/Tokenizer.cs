@@ -57,7 +57,7 @@ public class Tokenizer
     /// <param name="tokens">要解码的令牌索引列表。</param>
     /// <returns>解码后的文本。</returns>
 
-    public string Decode(List<int> tokens)
+    public string Decode(IEnumerable<int> tokens)
     {
 
         foreach (var item in tokens)

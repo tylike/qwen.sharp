@@ -96,7 +96,7 @@ public partial class Model
             var dim = embeddingTokenTables.Dimensions;
             w.TokenEmbeddingTable = torch.tensor(embeddingTokenTables.GetFloats(), dtype: DType).reshape(dim[1], dim[0]);//1
             Console.WriteLine(w.TokenEmbeddingTable);
-            config.VocabularySize = dim[0];
+            config.VocabularySize = dim[1];
         }, () =>
         {
             w.RmsFinalWeight = torch.tensor(tensorEntries["output_norm.weight"].GetFloats(), dtype: DType);//14

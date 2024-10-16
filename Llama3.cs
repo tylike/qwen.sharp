@@ -13,7 +13,7 @@ public class Llama3
         {
             Options options = Options.ParseOptions(new[] {
                 "-m", args[1],
-                "-p","写一个c#排序算法"
+                "-p","写一个csharp(c#)排序算法"
             });
             options.Temperature = 0f;
             options.MaxTokens = 8192;
@@ -77,51 +77,62 @@ public class Llama3
                 // Apply the temperature to the logits
                 logits.div_(temperature);
                 // Apply softmax to the logits to get the probabilities for next token
-                logits.softmax( logits.numel()); //这里可能是不对的
+                logits.softmax(logits.numel()); //这里可能是不对的
                 return innerSampler.SampleToken(logits);
             });
         }
     }
 
-    public static List<int> GenerateTokens(Model model, State state, int startPosition, List<int> promptTokens, HashSet<int> stopTokens, int maxTokens, ISampler sampler, bool echo, Action<int> onTokenGenerated
-        
-        )
+    public static List<string> Tokens = new();
+    public static List<int> allResult;
+    public static List<int> generatedTokens;
+
+    public static List<int> GenerateTokens(Model model, State state, int startPosition, List<int> promptTokens, HashSet<int> stopTokens, int maxTokens, ISampler sampler, bool echo, Action<int> onTokenGenerated)
     {
-        var allResult = new List<int>();
+        allResult = new List<int>(promptTokens);
         Console.WriteLine("生成符号");
-        //
         var sw = Stopwatch.StartNew();
         if (maxTokens < 0 || model.Configuration.ContextLength < maxTokens)
         {
             maxTokens = model.Configuration.ContextLength;
         }
 
-        var generatedTokens = new List<int>(maxTokens);
+        generatedTokens = new List<int>(maxTokens);
         int token = state.LatestToken;
         int nextToken;
         int promptIndex = 0;
+        var rnd = new Random();
+
+        foreach (int i in promptTokens)
+        {
+            Tokens.Add($"{model.Tokenizer.Decode(new [] { i })}");
+        }
 
         for (int position = startPosition; position < maxTokens; position++)
         {
             //Model.Forward(model, state, token, position);
-            TransformerForward.Forward(model, state, token, position);            
+            TransformerForward.Forward(model, state, token, position);
 
             if (promptIndex < promptTokens.Count)
             {
                 // Force-pick token from prompt
                 nextToken = promptTokens[promptIndex++];
+                //allResult.Add(nextToken);
                 if (echo)
                 {
-                    allResult.Add(nextToken);
                     ConsoleHelper.UpdateLastLine(model.Tokenizer.Decode(allResult));
                 }
             }
             else
             {
                 nextToken = (int)state.Logits.argmax().item<long>(); //sampler.SampleToken(state.Logits);
+                allResult.Add(nextToken);
+                Tokens.Add(model.Tokenizer.Decode(new[] { nextToken }));
+
+                //var (_, topIndices) = state.Logits.topk(2);
+                //nextToken = (int)topIndices.data<long>().ToArray()[rnd.Next(0, 1)];
                 if (echo)
                 {
-                    allResult.Add(nextToken);
                     ConsoleHelper.UpdateLastLine(model.Tokenizer.Decode(allResult));
                 }
                 generatedTokens.Add(nextToken);
@@ -155,7 +166,7 @@ public class Llama3
         }
         var chatSession = new ChatSession(model.Tokenizer);
         chatSession.SystemPrompt.Content = options.SystemPrompt;
-        chatSession.Chat(options.Prompt, t => 
+        chatSession.Chat(options.Prompt, t =>
         {
 
             //int tokenType = model.Tokenizer.GetTokenType(t);
@@ -172,7 +183,7 @@ public class Llama3
         var responseTokens = GenerateTokens(model, state, 0, chatSession.Tokens, stopTokens, options.MaxTokens, sampler, options.Echo, token =>
         {
             if (options.Stream && !model.Tokenizer.IsSpecialToken(token))
-            {                
+            {
                 var tokenType = model.Tokenizer.GetTokenType(token);
                 //if (tokenType == LLama.Native.LLamaTokenAttr.Normal || tokenType == LLama.Native.LLamaTokenAttr. )
                 {

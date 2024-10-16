@@ -9,6 +9,8 @@ public class Info
 
 public class State
 {
+    public Tensor Attention;
+
     /// <summary>
     /// Shape: [config.Dim]
     /// </summary>
@@ -84,5 +86,7 @@ public class State
         Logits = zeros(config.VocabularySize, dtype: Model.DType);
         KeyCache = zeros(config.NumberOfLayers, config.ContextLength, kvDim, dtype: Model.DType);
         ValueCache = zeros(config.NumberOfLayers, config.ContextLength, kvDim, dtype: Model.DType);
+
+        Attention = zeros(14,8192, dtype: Model.DType);
     }
 }
