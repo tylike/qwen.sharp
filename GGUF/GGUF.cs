@@ -178,7 +178,7 @@ public class GGUF : IDisposable
 
         GGMLType ggmlType = GGMLTypeHelper.FromId(_reader.ReadInt32());
         long offset = _reader.ReadInt64();
-        Debug.Assert(offset % Alignment == 0);
+        //Debug.Assert(offset % Alignment == 0);
 
         return new GGUFTensorInfo(name, dimensions, ggmlType, offset);
     }

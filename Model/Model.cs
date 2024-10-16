@@ -31,7 +31,7 @@ public partial class Model
 
 public partial class Model
 {
-    public static torch.ScalarType DType => torch.ScalarType.Float16;
+    public static torch.ScalarType DType => torch.ScalarType.Float32;
 
     private const string TokenizerLlama3Model = "gpt2";
     public static Model LoadModel(string modelPath, int contextLength)

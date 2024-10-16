@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using TorchSharp;
 using static TorchSharp.torch;
+using static TorchSharp.torch.jit;
 using static TorchSharp.torch.nn;
 
 public static class TransformerForward
@@ -65,10 +66,9 @@ public static class TransformerForward
                  torch.nn.functional.layer_norm(state.X, new long[] { dim }, weight: weights.RmsAttWeight[layerIndex], bias: null, eps: config.RmsNormEps);
             //RMSNormInPlace(state.X, weights.RmsAttWeight[layerIndex], dim, config.RmsNormEps);
 
-            // 计算注意力
-
-            ComputeAttention(state, position, config, weights, dim, headSize, kvDim, kvMul, sqrtHeadSize, layerIndex);
-
+            // 计算注意力            
+            state.XB = ComputeAttention(state, position, config, weights, dim, headSize, kvDim, kvMul, sqrtHeadSize, layerIndex);
+            state.XB2 = matmul(weights.WO[layerIndex], state.XB);
             // 残差连接回 x
             state.X.add_(state.XB2);
 
@@ -82,9 +82,9 @@ public static class TransformerForward
             state.HB2 = weights.W3[layerIndex].matmul(state.XB);
 
             // SwiGLU 非线性
-            var t = state.HB;
-            state.HB = t / (1.0f + (-t).exp());//.ApplySigmoid();
-            state.HB = state.HB.multiply(state.HB2);
+            //var t = state.HB;
+            //state.HB = t / (1.0f + (-t).exp());//.ApplySigmoid();
+            state.HB = state.HB.silu_().multiply(state.HB2);
 
             // 最后的矩阵乘法以获得 ffn 的输出
             state.XB = weights.W2[layerIndex].matmul(state.HB);
@@ -123,8 +123,8 @@ public static class TransformerForward
         // 确保 freqCis 的形状与 combined 匹配
         if (freqCisReal.shape[0] < combined.shape[0])
         {
-            freqCisReal = freqCisReal.repeat(new long[] { (long)Math.Ceiling((double)combined.shape[0] / freqCisReal.shape[0]), 1 });
-            freqCisImag = freqCisImag.repeat(new long[] { (long)Math.Ceiling((double)combined.shape[0] / freqCisImag.shape[0]), 1 });
+            freqCisReal = freqCisReal.repeat([(long)Math.Ceiling((double)combined.shape[0] / freqCisReal.shape[0]), 1]);
+            freqCisImag = freqCisImag.repeat([(long)Math.Ceiling((double)combined.shape[0] / freqCisImag.shape[0]), 1]);
         }
 
         // 裁剪 freqCis 以匹配 combined 的行数
@@ -150,7 +150,16 @@ public static class TransformerForward
         state.Q = combined.narrow(0, 0, numHeads).view(-1);
         state.K = combined.narrow(0, numHeads, numKVHeads).view(-1);
     }
-    private static void ComputeAttention(State state, int position, Configuration config, Weights weights, int dim, int headSize, int kvDim, int kvMul, float sqrtHeadSize, int layerIndex)
+
+    const string functionDefinition = @"
+def batch_addmv_qkv(xb: Tensor, wq: Tensor, wk: Tensor, wv: Tensor, 
+                    qbias: Tensor, kbias: Tensor, vbias: Tensor) -> List[Tensor]:
+    q = torch.addmv(qbias, wq, xb)
+    k = torch.addmv(kbias, wk, xb)
+    v = torch.addmv(vbias, wv, xb)
+    return [q, k, v]
+";
+    private static Tensor ComputeAttention(State state, int position, Configuration config, Weights weights, int dim, int headSize, int kvDim, int kvMul, float sqrtHeadSize, int layerIndex)
     {
         //n_heads:14
         //headSize:64
@@ -158,9 +167,7 @@ public static class TransformerForward
         //layers:24
 
         //[896] =  matmul([896X896] , [896]).add([896])
-        state.Q = weights.QBias[layerIndex].addmv(weights.WQ[layerIndex], state.XB);
-        state.K = weights.KBias[layerIndex].addmv(weights.WK[layerIndex], state.XB);
-        state.V = weights.VBias[layerIndex].addmv(weights.WV[layerIndex], state.XB);
+        ComputeQKV(state, weights, layerIndex, dim);
 
         ComputeRope(state, position, config, weights);
         state.KeyCache[layerIndex, position] = (state.K);
@@ -179,11 +186,85 @@ public static class TransformerForward
 
         using var scores = torch.bmm(K.transpose(0, 1), Q).squeeze(-1).div(sqrtHeadSize);
         using var attentionWeights = torch.softmax(scores, dim: 1);
+        return torch.bmm(attentionWeights.unsqueeze(-1).transpose(1, 2), V.transpose(0, 1)).squeeze(1).view(-1);
+    }
 
-        var output = torch.bmm(attentionWeights.unsqueeze(-1).transpose(1, 2), V.transpose(0, 1)).squeeze(1).view(-1);
+    public static void CompileMethod()
+    {
+        compiledFunc = compile(functionDefinition);
+    }
 
-        state.XB = (output);
-        state.XB2 = matmul(weights.WO[layerIndex], state.XB);
+    public static CompilationUnit ComputeRopeModule;
+    public static CompilationUnit compiledFunc;
+    private static void ComputeQKV(State state, Weights weights, int layerIndex, int dim)
+    {
+        // 假设我们有以下变量：
+        // state.XB, weights.WQ, weights.WK, weights.WV, weights.QBias, weights.KBias, weights.VBias
+        // 以及 layerIndex
+
+        // 使用编译后的函数
+
+        var result = compiledFunc.invoke<IList<Tensor>>("batch_addmv_qkv", new Tensor[] {
+            state.XB,
+            weights.WQ[layerIndex],
+            weights.WK[layerIndex],
+            weights.WV[layerIndex],
+            weights.QBias[layerIndex],
+            weights.KBias[layerIndex],
+            weights.VBias[layerIndex]
+        });
+        // 解包结果并赋值给 state
+        state.Q = result[0] as Tensor;
+        state.K = result[1] as Tensor;
+        state.V = result[2] as Tensor;
+
+
+
+        //state.Q = weights.QBias[layerIndex].addmv(weights.WQ[layerIndex], state.XB);
+        //state.K = weights.KBias[layerIndex].addmv(weights.WK[layerIndex], state.XB);
+        //state.V = weights.VBias[layerIndex].addmv(weights.WV[layerIndex], state.XB);
+
+    }
+
+    private static void ComputeRope1(State state, int position, Configuration config, Weights weights, int headSize)
+    {
+        var debug = false;
+
+        // 获取 freq_cis_real 和 freq_cis_imag
+        var freq_cis_real = weights.FreqCIS.real.narrow(0, position * (headSize / 2), headSize / 2).view(-1);
+        var freq_cis_imag = weights.FreqCIS.imag.narrow(0, position * (headSize / 2), headSize / 2).view(-1);
+
+        for (int h = 0; h < config.NumberOfHeads; ++h)
+        {
+            int rotn = h < config.NumberOfKeyValueHeads ? 2 : 1;
+            int poffset = h * headSize;
+
+            for (int v = 0; v < rotn; v++)
+            {
+                var vec = v == 0 ? state.Q : state.K;
+
+                // 获取实部和虚部
+                var real = vec.narrow(0, poffset, headSize / 2);
+                var imag = vec.narrow(0, poffset + headSize / 2, headSize / 2);
+
+                // 执行旋转
+                var real_rotated = real * freq_cis_real - imag * freq_cis_imag;
+                var imag_rotated = real * freq_cis_imag + imag * freq_cis_real;
+
+                // 更新向量
+                vec.narrow(0, poffset, headSize / 2).copy_(real_rotated);
+                vec.narrow(0, poffset + headSize / 2, headSize / 2).copy_(imag_rotated);
+
+                if (debug)
+                {
+                    // 打印调试信息
+                    for (int ic = 0; ic < headSize / 2; ic++)
+                    {
+                        Console.WriteLine($"{position} {h} {ic} {real[ic].item<float>()} {imag[ic].item<float>()} {real_rotated[ic].item<float>()} {imag_rotated[ic].item<float>()}");
+                    }
+                }
+            }
+        }
     }
 }
 
