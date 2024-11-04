@@ -11,6 +11,7 @@
     public float RmsNormEps { get; }
     public float RopeTheta { get; }
     public int HeadSize { get; }
+    public int KVDim { get=> (Dim * NumberOfKeyValueHeads) / NumberOfHeads; }
 
     public Configuration(
         int dim,

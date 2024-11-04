@@ -11,6 +11,11 @@ using LLama.Native;
 using System.Numerics;
 using TorchSharp;
 
+var rng = Enumerable.Range(0, 10).ToArray();
+
+var x = rng[0..^2];
+
+
 
 //var t = GGUF.LoadModel(@"D:\model\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf");"D:\movie\Meta-Llama-3.1-8B-Instruct-Q8_0.gguf"
 //var q8 = @"C:\Users\foreach\Downloads\qwen2.5-0.5b-instruct-q8_0.gguf";
@@ -22,7 +27,8 @@ if (torch.cuda.is_available())
     //torch.cuda.set_device(0);  // 使用第一个 CUDA 设备
     torch.set_default_device(torch.CUDA);
 }
-TransformerForward.CompileMethod();
+
+//TransformerForward.CompileMethod();
 
 //torch.set_default_device(torch.CPU);
 // 在你的程序开始时，设置默认数据类型为 float16

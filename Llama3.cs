@@ -29,7 +29,8 @@ public class Llama3
             //var ctx = weights.CreateContext(mp);
 
             Model model = Model.LoadModel(options.ModelPath, options.MaxTokens);
-
+            
+            MultiHeadAttention.InitializeCache(model.Configuration, model.Tokenizer);
             //WeightComparator.CompareWeights(model.ModelWeights, "d:\\csharp-qwen2.txt");
             ISampler sampler = SelectSampler(model.Configuration.VocabularySize, options.Temperature, options.TopP, options.Seed);
             //Console.WriteLine("按任意键开始推理.");
@@ -111,7 +112,7 @@ public class Llama3
         for (int position = startPosition; position < maxTokens; position++)
         {
             //Model.Forward(model, state, token, position);
-            TransformerForward.Forward(model, state, token, position);
+            var logits = TransformerForward.Forward(model, token, position);
 
             if (promptIndex < promptTokens.Count)
             {
@@ -125,7 +126,7 @@ public class Llama3
             }
             else
             {
-                nextToken = (int)state.Logits.argmax().item<long>(); //sampler.SampleToken(state.Logits);
+                nextToken = (int)logits.argmax().item<long>(); //sampler.SampleToken(state.Logits);
                 allResult.Add(nextToken);
                 Tokens.Add(model.Tokenizer.Decode(new[] { nextToken }));
 

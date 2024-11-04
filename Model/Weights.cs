@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using TorchSharp;
+using TorchSharp.Modules;
 
 public class Weights
 {
@@ -91,8 +92,8 @@ public class Weights
     /// rms_final_weight
     /// Shape: [dim]
     /// </summary>
-    public torch.Tensor RmsFinalWeight;
-
+    public Parameter RmsFinalWeight;
+    
     /// <summary>
     /// freq_cis
     /// Shape: [seq_len, head_size]
@@ -103,5 +104,5 @@ public class Weights
     /// wcls
     /// Shape: [vocab_size, dim]
     /// </summary>
-    public torch.Tensor Wcls;
+    public Parameter Wcls;
 }

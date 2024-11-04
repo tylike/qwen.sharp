@@ -99,12 +99,17 @@ public partial class Model
             config.VocabularySize = dim[1];
         }, () =>
         {
-            w.RmsFinalWeight = torch.tensor(tensorEntries["output_norm.weight"].GetFloats(), dtype: DType);//14
+            w.RmsFinalWeight = new TorchSharp.Modules.Parameter(
+                torch.tensor(tensorEntries["output_norm.weight"].GetFloats(), dtype: DType)
+                )
+                ;//14
         },
         () =>
         {
             var Wcls = tensorEntries["output.weight"];//17
-            w.Wcls = torch.tensor(Wcls.GetFloats(), dtype: DType).reshape(Wcls.Dimensions[1], Wcls.Dimensions[0]);
+            w.Wcls = new TorchSharp.Modules.Parameter(
+                torch.tensor(Wcls.GetFloats(), dtype: DType).reshape(Wcls.Dimensions[1], Wcls.Dimensions[0])
+                );
         }, () =>
         {
             //embeddingTokenTables.GetFloat(0);
