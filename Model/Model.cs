@@ -67,6 +67,9 @@ public partial class Model
         Weights weights = null;
         Tokenizer tokenizer = null;
 
+        //weights = LoadWeights(tensorEntries, config, metadata);
+        //tokenizer = new Tokenizer(modelPath);
+
         Task.WhenAll(
             Task.Run(() => weights = LoadWeights(tensorEntries, config, metadata)),
             Task.Run(() => tokenizer = new Tokenizer(modelPath))

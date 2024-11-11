@@ -102,6 +102,8 @@ public class GGUF : IDisposable
             }
 
             Tensors[ti.name] = new GGMLTensorEntry(ti.name, ti.ggmlType, ti.dimensions, data) { Info = ti };
+
+            Console.WriteLine($"Tensor:{ti.name}-{ti.ggmlType}");
         }
     }
 

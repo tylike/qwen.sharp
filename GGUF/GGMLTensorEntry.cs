@@ -8,7 +8,7 @@ public class GGMLTensorEntry
     public string Name { get; }
     public GGMLType Type { get; }
     public int[] Dimensions { get; }
-    private ReadOnlyMemory<byte> Data { get; }
+    public ReadOnlyMemory<byte> Data { get; }
     public GGUFTensorInfo Info { get; set; }
     public int ElementCount { get; }
 

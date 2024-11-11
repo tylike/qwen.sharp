@@ -12,7 +12,7 @@ public class Weights
         for (int i = 0; i < numberOfLayers; i++)
         {
             var dims = wq[i].Dimensions;
-            layers.Add(torch.tensor(wq[i].GetFloats(), dtype: Model.DType).reshape(dims[1], dims[0]).contiguous());
+            layers.Add(torch.tensor(wq[i].GetFloats(), dtype: Model.DType).reshape(dims[1], dims[0]).contiguous());            
         }
 
         return torch.stack(layers.ToArray()).contiguous();

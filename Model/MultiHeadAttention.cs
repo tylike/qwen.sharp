@@ -114,6 +114,8 @@ public class MultiHeadAttention : Module
         //state.K = weights.KBias[layerIndex].addmv(weights.WK[layerIndex], state.XB);
         //state.V = weights.VBias[layerIndex].addmv(weights.WV[layerIndex], state.XB);
         // 1. 计算 QKV,query/key/value Projection 是Linear
+        
+
         var state_Q = queryProjection.forward(xb);
         var state_K = keyProjection.forward(xb);
         var state_V = valueProjection.forward(xb);
